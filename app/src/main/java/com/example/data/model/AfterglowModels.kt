@@ -389,8 +389,14 @@ data class MediaItem(
     fun formattedSeriesProgress(): String =
         "$title • Season ${currentSeason.coerceAtLeast(1)} • Episode $episodesWatched/$totalEpisodes • $episodeProgressPercent% Progress"
 
-    fun formattedCompactSeriesProgress(): String =
-        "S${currentSeason.coerceAtLeast(1)} · E$episodesWatched/$totalEpisodes · $episodeProgressPercent%"
+    fun formattedCompactSeriesProgress(): String {
+        val season = effectiveSeasons.firstOrNull { it.seasonNumber == currentSeason.coerceAtLeast(1) }
+        return if (totalSeasons > 1L && season != null && season.totalEpisodes > 0L) {
+            "S${season.seasonNumber} · E${season.episodesWatched}/${season.totalEpisodes} · $episodeProgressPercent%"
+        } else {
+            "S${currentSeason.coerceAtLeast(1)} · E$episodesWatched/$totalEpisodes · $episodeProgressPercent%"
+        }
+    }
 
     fun progressHint(): String = when {
         !categoryEnum.isEpisodic -> statusEnum.label

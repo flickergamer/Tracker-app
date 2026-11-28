@@ -286,7 +286,8 @@ class AfterglowRepository(
             val reachedEnd = item.totalEpisodes > 0L && nextWatched >= item.totalEpisodes
             val nextStatus = when {
                 reachedEnd -> WatchStatus.COMPLETED.name
-                delta > 0 && item.statusEnum == WatchStatus.PLAN_TO_WATCH -> WatchStatus.WATCHING.name
+                delta > 0 && (item.statusEnum == WatchStatus.PLAN_TO_WATCH ||
+                    item.statusEnum == WatchStatus.ON_HOLD) -> WatchStatus.WATCHING.name
                 else -> item.watchStatus
             }
             val nextCompletionDate = if (reachedEnd && item.completionDate.isBlank()) todayIso() else item.completionDate
@@ -337,7 +338,8 @@ class AfterglowRepository(
             val reachedEnd = synced.totalEpisodes > 0L && synced.episodesWatched >= synced.totalEpisodes
             val nextStatus = when {
                 reachedEnd -> WatchStatus.COMPLETED.name
-                delta > 0 && item.statusEnum == WatchStatus.PLAN_TO_WATCH -> WatchStatus.WATCHING.name
+                delta > 0 && (item.statusEnum == WatchStatus.PLAN_TO_WATCH ||
+                    item.statusEnum == WatchStatus.ON_HOLD) -> WatchStatus.WATCHING.name
                 delta < 0 && item.statusEnum == WatchStatus.COMPLETED -> WatchStatus.WATCHING.name
                 else -> item.watchStatus
             }

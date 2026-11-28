@@ -497,7 +497,16 @@ fun ZenixStickyHeaderScaffold(
             val emptyTopPadding = topHeaderHeightDp + titleHeightDpState.value + pinnedHeightDpState.value
             val titleSlot: @Composable () -> Unit = {
                 if (scrollableTitleHeader != null) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                val h = titleHeightPxState.value
+                                alpha = if (h > 0f) {
+                                    (1f - scrollOffsetPxProvider() / (h * 0.7f)).coerceIn(0f, 1f)
+                                } else 1f
+                            }
+                    ) {
                         scrollableTitleHeader()
                         Spacer(modifier = Modifier.height(pinnedHeightDpState.value))
                     }
