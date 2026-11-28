@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -35,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -45,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -64,11 +67,13 @@ import com.example.ui.components.HorizontalScrollFadeBox
 import com.example.ui.components.NeonGlassCard
 import com.example.ui.components.NeonGlassChip
 import com.example.ui.components.NeonGlassTextField
+import com.example.ui.components.ObserveScrollTopState
 import com.example.ui.components.PosterArtwork
 import com.example.ui.components.RatingPill
 import com.example.ui.components.StaggeredFadeItem
 import com.example.ui.components.StatusPill
 import com.example.ui.components.ZenixEmptyState
+import com.example.ui.components.ZenixStickyHeaderScaffold
 import com.example.ui.components.themedCategoryColor
 import com.example.ui.components.zenixFocusRing
 import com.example.ui.components.zenixHeading
@@ -90,7 +95,13 @@ fun GlobalSearchScreen(
     onSelectItem: (MediaItem) -> Unit,
     initialCategory: MediaCategory? = null,
     initialWatchlistOnly: Boolean = false,
+    topPadding: Dp = 0.dp,
+    headerContentHeightPx: Float = 0f,
+    headerCollapseProgress: Float = 0f,
+    isPageScrolled: Boolean = false,
     bottomPadding: Dp = FloatingBottomBarClearance,
+    onScrollAtTopChanged: (Boolean) -> Unit = {},
+    onSearchFocusChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -140,15 +151,32 @@ fun GlobalSearchScreen(
 
     val hasActiveFilter = query.isNotBlank() || selectedCategory != null || watchlistOnly || favouritesOnly || watchingOnly
 
-    Column(
-        modifier = modifier.fillMaxSize()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = spacing.space4, vertical = spacing.space2),
-            verticalArrangement = Arrangement.spacedBy(spacing.space3)
-        ) {
+    DisposableEffect(Unit) {
+        onDispose { onSearchFocusChanged(false) }
+    }
+
+    val listState = rememberLazyListState()
+    if (results.isEmpty()) {
+        LaunchedEffect(results.isEmpty()) {
+            onScrollAtTopChanged(true)
+        }
+    } else {
+        ObserveScrollTopState(listState, onScrollAtTopChanged)
+    }
+
+    ZenixStickyHeaderScaffold(
+        topHeaderHeightDp = topPadding,
+        headerContentHeightPx = headerContentHeightPx,
+        headerCollapseProgress = headerCollapseProgress,
+        isScrolled = isPageScrolled,
+        modifier = modifier,
+        stickyHeader = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.space4, vertical = spacing.space2),
+                verticalArrangement = Arrangement.spacedBy(spacing.space3)
+            ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -210,6 +238,7 @@ fun GlobalSearchScreen(
                 focusNeonColor = NeonCyan,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onFocusChanged { onSearchFocusChanged(it.isFocused) }
                     .testTag("global_search_input")
             )
 
@@ -314,7 +343,8 @@ fun GlobalSearchScreen(
                 }
             }
         }
-
+    }
+    ) { contentTopPadding ->
         if (results.isEmpty()) {
             Box(
                 modifier = Modifier
@@ -322,7 +352,7 @@ fun GlobalSearchScreen(
                     .padding(
                         start = spacing.space4,
                         end = spacing.space4,
-                        top = spacing.space2,
+                        top = contentTopPadding + spacing.space2,
                         bottom = bottomPadding
                     )
             ) {
@@ -349,11 +379,12 @@ fun GlobalSearchScreen(
             }
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = spacing.space4,
                     end = spacing.space4,
-                    top = spacing.space2,
+                    top = contentTopPadding + spacing.space2,
                     bottom = bottomPadding
                 ),
                 verticalArrangement = Arrangement.spacedBy(spacing.space3)

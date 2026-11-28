@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -48,6 +49,7 @@ import com.example.ui.components.GlassIconButton
 import com.example.ui.components.LiquidGlassHeroCard
 import com.example.ui.components.NeonGlassCard
 import com.example.ui.components.NeonPrimaryButton
+import com.example.ui.components.ObserveScrollTopState
 import com.example.ui.components.StaggeredFadeItem
 import com.example.ui.components.ZenixToggleSwitch
 import com.example.ui.components.neonGlow
@@ -136,7 +138,9 @@ fun UpdatesScreen(
     lastSeenVersion: String? = null,
     onMarkUpdatesSeen: (String) -> Unit = {},
     onUpdateApplied: (String) -> Unit = {},
+    topPadding: Dp = 0.dp,
     bottomPadding: Dp = FloatingBottomBarClearance,
+    onScrollAtTopChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalZenixTokens.current
@@ -160,12 +164,16 @@ fun UpdatesScreen(
 
     BackHandler(onBack = onBack)
 
+    val listState = rememberLazyListState()
+    ObserveScrollTopState(listState, onScrollAtTopChanged)
+
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = spacing.space4,
             end = spacing.space4,
-            top = spacing.space2,
+            top = topPadding + spacing.space2,
             bottom = bottomPadding
         ),
         verticalArrangement = Arrangement.spacedBy(spacing.space4)

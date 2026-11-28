@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -53,6 +54,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +93,7 @@ import com.example.ui.components.NeonGlassCard
 import com.example.ui.components.NeonGlassDialog
 import com.example.ui.components.NeonGlassTextField
 import com.example.ui.components.NeonPrimaryButton
+import com.example.ui.components.ObserveScrollTopState
 import com.example.ui.components.ZenixToggleSwitch
 import com.example.ui.components.zenixFocusRing
 import com.example.ui.components.zenixHeading
@@ -130,7 +134,10 @@ fun SettingsScreen(
     onConfirmFirstSync: () -> Unit = {},
     onCancelFirstSync: () -> Unit = {},
     onRestoreFromCloud: () -> Unit = {},
+    topPadding: Dp = 0.dp,
     bottomPadding: Dp = FloatingBottomBarClearance,
+    onScrollAtTopChanged: (Boolean) -> Unit = {},
+    onModalOpenChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -206,14 +213,29 @@ fun SettingsScreen(
         }
     }
 
+    val anyModalOpen = showClearConfirm1 ||
+        showClearConfirm2 ||
+        showRestoreConfirm ||
+        cloudSyncState.pendingFirstSyncConfirmation != null
+    LaunchedEffect(anyModalOpen) {
+        onModalOpenChanged(anyModalOpen)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onModalOpenChanged(false) }
+    }
+
+    val listState = rememberLazyListState()
+    ObserveScrollTopState(listState, onScrollAtTopChanged)
+
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .imePadding(),
         contentPadding = PaddingValues(
             start = spacing.space4,
             end = spacing.space4,
-            top = spacing.space2,
+            top = topPadding + spacing.space2,
             bottom = bottomPadding
         ),
         verticalArrangement = Arrangement.spacedBy(spacing.space4)

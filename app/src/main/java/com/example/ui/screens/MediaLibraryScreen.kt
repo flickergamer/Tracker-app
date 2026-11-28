@@ -40,7 +40,9 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -69,6 +71,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -111,8 +114,10 @@ import com.example.ui.components.NeonGlassChip
 import com.example.ui.components.NeonGlassDialog
 import com.example.ui.components.NeonPrimaryButton
 import com.example.ui.components.NeutralIconButton
+import com.example.ui.components.ObserveScrollTopState
 import com.example.ui.components.SeriesProgressCard
 import com.example.ui.components.StaggeredFadeItem
+import com.example.ui.components.ZenixStickyHeaderScaffold
 import com.example.ui.components.neonGlow
 import com.example.ui.components.pressScale
 import com.example.ui.components.statusColor
@@ -174,7 +179,13 @@ fun MediaLibraryScreen(
     onBulkUpdateStatus: (List<MediaItem>, WatchStatus) -> Unit = { _, _ -> },
     onBulkAddToWatchlist: (List<MediaItem>) -> Unit = {},
     onBulkDelete: (List<MediaItem>) -> Unit = {},
+    topPadding: Dp = 0.dp,
+    headerContentHeightPx: Float = 0f,
+    headerCollapseProgress: Float = 0f,
+    isPageScrolled: Boolean = false,
     bottomPadding: Dp = FloatingBottomBarClearance,
+    onScrollAtTopChanged: (Boolean) -> Unit = {},
+    onModalOpenChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -351,13 +362,39 @@ fun MediaLibraryScreen(
     val modeNeon = themedCategoryColor(defaultAddCategory)
     val contentBottomPadding = bottomPadding + 76.dp
 
+    val anyModalOpen = showFilterSheet || showBulkStatusDialog || showBulkDeleteConfirm || isSelectionMode
+    LaunchedEffect(anyModalOpen) {
+        onModalOpenChanged(anyModalOpen)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onModalOpenChanged(false) }
+    }
+
+    val listViewState = remember(mode) { androidx.compose.foundation.lazy.LazyListState() }
+    val gridState = remember(mode) { androidx.compose.foundation.lazy.grid.LazyGridState() }
+    val seriesListState = remember(mode) { androidx.compose.foundation.lazy.LazyListState() }
+
+    when {
+        filteredItems.isEmpty() -> LaunchedEffect(mode, isListView, filteredItems.isEmpty()) {
+            onScrollAtTopChanged(true)
+        }
+        isListView -> ObserveScrollTopState(listViewState, onScrollAtTopChanged)
+        mode == LibraryMode.MOVIES -> ObserveScrollTopState(gridState, onScrollAtTopChanged)
+        else -> ObserveScrollTopState(seriesListState, onScrollAtTopChanged)
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = spacing.space4, end = spacing.space4, top = spacing.space1)
-            ) {
+        ZenixStickyHeaderScaffold(
+            topHeaderHeightDp = topPadding,
+            headerContentHeightPx = headerContentHeightPx,
+            headerCollapseProgress = headerCollapseProgress,
+            isScrolled = isPageScrolled,
+            stickyHeader = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = spacing.space4, end = spacing.space4, top = spacing.space1, bottom = spacing.space3)
+                ) {
                 if (isSelectionMode) {
                     NeonGlassCard(
                         modifier = Modifier
@@ -628,15 +665,14 @@ fun MediaLibraryScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(spacing.space4))
                 }
             }
-
+        }
+        ) { contentTopPadding ->
             // 4. Content (cards / list / empty state)
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+                    .fillMaxSize()
                     .nestedScroll(nestedScrollConnection)
             ) {
                 if (filteredItems.isEmpty()) {
@@ -654,6 +690,7 @@ fun MediaLibraryScreen(
                             .padding(
                                 start = spacing.space4,
                                 end = spacing.space4,
+                                top = contentTopPadding,
                                 bottom = contentBottomPadding
                             )
                     ) {
@@ -680,9 +717,11 @@ fun MediaLibraryScreen(
                     }
                 } else if (isListView) {
                     LazyColumn(
+                        state = listViewState,
                         contentPadding = PaddingValues(
                             start = spacing.space4,
                             end = spacing.space4,
+                            top = contentTopPadding + spacing.space1,
                             bottom = contentBottomPadding
                         ),
                         modifier = Modifier.fillMaxSize()
@@ -699,10 +738,12 @@ fun MediaLibraryScreen(
                     }
                 } else if (mode == LibraryMode.MOVIES) {
                     LazyVerticalGrid(
+                        state = gridState,
                         columns = GridCells.Adaptive(minSize = 158.dp),
                         contentPadding = PaddingValues(
                             start = spacing.space4,
                             end = spacing.space4,
+                            top = contentTopPadding + spacing.space1,
                             bottom = contentBottomPadding
                         ),
                         verticalArrangement = Arrangement.spacedBy(spacing.space3),
@@ -747,9 +788,11 @@ fun MediaLibraryScreen(
                     }
                 } else {
                     LazyColumn(
+                        state = seriesListState,
                         contentPadding = PaddingValues(
                             start = spacing.space4,
                             end = spacing.space4,
+                            top = contentTopPadding + spacing.space1,
                             bottom = contentBottomPadding
                         ),
                         verticalArrangement = Arrangement.spacedBy(spacing.space4),

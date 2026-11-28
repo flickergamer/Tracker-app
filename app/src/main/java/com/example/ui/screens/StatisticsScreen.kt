@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -48,6 +49,7 @@ import com.example.ui.components.NeonGlassCard
 import com.example.ui.components.NeonPrimaryButton
 import com.example.ui.components.NeonProgressBar
 import com.example.ui.components.NeonRatingStars
+import com.example.ui.components.ObserveScrollTopState
 import com.example.ui.components.RatingPill
 import com.example.ui.components.StatKpiCard
 import com.example.ui.components.VerticalBarChartCard
@@ -73,7 +75,9 @@ fun StatisticsScreen(
     onSelectItem: (MediaItem) -> Unit,
     onAddTitle: () -> Unit = {},
     onOpenYearInReview: () -> Unit = {},
+    topPadding: Dp = 0.dp,
     bottomPadding: Dp = FloatingBottomBarClearance,
+    onScrollAtTopChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalZenixTokens.current
@@ -83,10 +87,13 @@ fun StatisticsScreen(
     val animatedSeriesMins = rememberAnimatedLongCount(stats.seriesWatchTimeMinutes.coerceAtLeast(0L))
     val animatedAnimeMins = rememberAnimatedLongCount(stats.animeWatchTimeMinutes.coerceAtLeast(0L))
     val animatedKDramaMins = rememberAnimatedLongCount(stats.kDramaWatchTimeMinutes.coerceAtLeast(0L))
+    val listState = rememberLazyListState()
+    ObserveScrollTopState(listState, onScrollAtTopChanged)
 
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = spacing.space4, end = spacing.space4, top = spacing.space2, bottom = bottomPadding),
+        contentPadding = PaddingValues(start = spacing.space4, end = spacing.space4, top = topPadding + spacing.space2, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(spacing.space4)
     ) {
         item {

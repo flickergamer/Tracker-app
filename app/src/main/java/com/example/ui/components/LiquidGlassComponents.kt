@@ -482,10 +482,20 @@ fun AfterglowTopBar(
     settingsMenuExpanded: Boolean,
     showUpdateBadge: Boolean,
     settingsButtonFocusRequester: FocusRequester,
+    isScrolled: Boolean = false,
+    hazeState: HazeState? = null,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalZenixTokens.current
     val spacing = LocalZenixSpacing.current
+    val reducedMotion = LocalReducedMotion.current
+
+    val scrolledAlpha by animateFloatAsState(
+        targetValue = if (isScrolled) 1f else 0f,
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 160),
+        label = "topbar_scrolled_alpha"
+    )
+    val canBlur = tokens.useBlur && hazeState != null && rememberSafeBlurEnabled()
 
     val pillShape = RoundedCornerShape(20.dp)
     val capsuleBg = when (tokens.mode) {
@@ -499,79 +509,116 @@ fun AfterglowTopBar(
         AppThemeMode.AMOLED_BLACK -> AmoledOutline
     }
 
-    Row(
+    val backdropModifier = when {
+        scrolledAlpha <= 0.01f -> Modifier
+        canBlur && hazeState != null -> {
+            runCatching {
+                Modifier
+                    .hazeEffect(
+                        state = hazeState,
+                        style = HazeStyle(
+                            backgroundColor = tokens.background,
+                            blurRadius = 18.dp,
+                            tint = HazeTint(tokens.background.copy(alpha = 0.72f * scrolledAlpha)),
+                            noiseFactor = 0f,
+                            fallbackTint = HazeTint(tokens.background.copy(alpha = 0.88f * scrolledAlpha))
+                        )
+                    )
+                    .background(tokens.background.copy(alpha = 0.56f * scrolledAlpha))
+            }.getOrElse {
+                Modifier.background(tokens.background.copy(alpha = 0.90f * scrolledAlpha))
+            }
+        }
+        else -> Modifier.background(tokens.background.copy(alpha = 0.92f * scrolledAlpha))
+    }
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = spacing.space4, vertical = spacing.space3),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+            .then(backdropModifier)
     ) {
-        // Brand label capsule (non-interactive)
-        Box(
+        Row(
             modifier = Modifier
-                .height(40.dp)
-                .clip(pillShape)
-                .background(capsuleBg)
-                .border(0.5.dp, subtleBorderColor, pillShape)
-                .padding(horizontal = 20.dp),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = spacing.space4, vertical = spacing.space3),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = "ZENIX",
-                fontFamily = InterFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 15.sp,
-                letterSpacing = 3.sp,
-                color = tokens.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.zenixHeading()
-            )
+            // Brand label capsule (non-interactive)
+            Box(
+                modifier = Modifier
+                    .height(40.dp)
+                    .clip(pillShape)
+                    .background(capsuleBg)
+                    .border(0.5.dp, subtleBorderColor, pillShape)
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "ZENIX",
+                    fontFamily = InterFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                    letterSpacing = 3.sp,
+                    color = tokens.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.zenixHeading()
+                )
+            }
+
+            // Right: Search circle + Settings gear circle (40dp visual, 8dp visual gap, >=44dp tap area)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                HeaderCircleIconButton(
+                    onClick = onSearchClick,
+                    active = false,
+                    surfaceBg = capsuleBg,
+                    subtleBorder = subtleBorderColor,
+                    modifier = Modifier.testTag("topbar_search_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = "Search library",
+                        tint = tokens.textPrimary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+
+                HeaderCircleIconButton(
+                    onClick = onSettingsMenuClick,
+                    active = settingsMenuExpanded,
+                    showBadgeDot = showUpdateBadge,
+                    badgeColor = NeonPink,
+                    surfaceBg = capsuleBg,
+                    subtleBorder = subtleBorderColor,
+                    modifier = Modifier
+                        .focusRequester(settingsButtonFocusRequester)
+                        .semantics {
+                            contentDescription = "Settings and menu"
+                            stateDescription = if (settingsMenuExpanded) "Expanded" else "Collapsed"
+                        }
+                        .testTag("topbar_settings_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = null,
+                        tint = if (settingsMenuExpanded) tokens.primaryAccent else tokens.textPrimary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
         }
 
-        // Right: Search circle + Settings gear circle (40dp visual, 8dp visual gap, >=44dp tap area)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            HeaderCircleIconButton(
-                onClick = onSearchClick,
-                active = false,
-                surfaceBg = capsuleBg,
-                subtleBorder = subtleBorderColor,
-                modifier = Modifier.testTag("topbar_search_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = "Search library",
-                    tint = tokens.textPrimary,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-
-            HeaderCircleIconButton(
-                onClick = onSettingsMenuClick,
-                active = settingsMenuExpanded,
-                showBadgeDot = showUpdateBadge,
-                badgeColor = NeonPink,
-                surfaceBg = capsuleBg,
-                subtleBorder = subtleBorderColor,
-                modifier = Modifier
-                    .focusRequester(settingsButtonFocusRequester)
-                    .semantics {
-                        contentDescription = "Settings and menu"
-                        stateDescription = if (settingsMenuExpanded) "Expanded" else "Collapsed"
-                    }
-                    .testTag("topbar_settings_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = null,
-                    tint = if (settingsMenuExpanded) tokens.primaryAccent else tokens.textPrimary,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
+        if (scrolledAlpha > 0.01f) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = tokens.outlineSubtle.copy(alpha = scrolledAlpha),
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
     }
 }

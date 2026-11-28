@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -55,6 +56,7 @@ import com.example.ui.components.NeonGlassCard
 import com.example.ui.components.NeonGlassChip
 import com.example.ui.components.NeonPrimaryButton
 import com.example.ui.components.NeonProgressBar
+import com.example.ui.components.ObserveScrollTopState
 import com.example.ui.components.PosterArtwork
 import com.example.ui.components.RatingPill
 import com.example.ui.components.StaggeredFadeItem
@@ -87,7 +89,9 @@ fun DashboardScreen(
     onOpenSmartHub: (Int) -> Unit,
     onOpenStatistics: () -> Unit,
     onOpenRankings: () -> Unit = {},
+    topPadding: Dp = 0.dp,
     bottomPadding: Dp = FloatingBottomBarClearance,
+    onScrollAtTopChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalZenixTokens.current
@@ -118,12 +122,16 @@ fun DashboardScreen(
     val animatedKDrama = rememberAnimatedIntCount(stats.totalKDrama)
     val animatedPct = rememberAnimatedIntCount((completionRatio * 100f).roundToInt())
 
+    val listState = rememberLazyListState()
+    ObserveScrollTopState(listState, onScrollAtTopChanged)
+
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = spacing.space4,
             end = spacing.space4,
-            top = spacing.space2,
+            top = topPadding + spacing.space2,
             bottom = bottomPadding
         ),
         verticalArrangement = Arrangement.spacedBy(spacing.space4)

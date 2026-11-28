@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
@@ -26,6 +27,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,9 +48,11 @@ import com.example.ui.components.HorizontalScrollFadeBox
 import com.example.ui.components.NeonGlassCard
 import com.example.ui.components.NeonGlassChip
 import com.example.ui.components.NeonRatingStars
+import com.example.ui.components.ObserveScrollTopState
 import com.example.ui.components.PosterArtwork
 import com.example.ui.components.RatingPill
 import com.example.ui.components.StaggeredFadeItem
+import com.example.ui.components.ZenixStickyHeaderScaffold
 import com.example.ui.components.ZenixToggleSwitch
 import com.example.ui.components.themedCategoryColor
 import com.example.ui.components.themedPaletteColor
@@ -75,7 +79,12 @@ fun RankingsScreen(
     onToggleFavourite: (MediaItem) -> Unit,
     onToggleAllTime: (MediaItem) -> Unit,
     onOpenLibrary: () -> Unit = {},
+    topPadding: Dp = 0.dp,
+    headerContentHeightPx: Float = 0f,
+    headerCollapseProgress: Float = 0f,
+    isPageScrolled: Boolean = false,
     bottomPadding: Dp = FloatingBottomBarClearance,
+    onScrollAtTopChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalZenixTokens.current
@@ -121,13 +130,28 @@ fun RankingsScreen(
         append(selectedCategory?.label ?: "Titles")
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = spacing.space4, vertical = spacing.space3),
-            verticalArrangement = Arrangement.spacedBy(spacing.space3)
-        ) {
+    val listState = rememberLazyListState()
+    if (rankedList.isEmpty()) {
+        LaunchedEffect(rankedList.isEmpty()) {
+            onScrollAtTopChanged(true)
+        }
+    } else {
+        ObserveScrollTopState(listState, onScrollAtTopChanged)
+    }
+
+    ZenixStickyHeaderScaffold(
+        topHeaderHeightDp = topPadding,
+        headerContentHeightPx = headerContentHeightPx,
+        headerCollapseProgress = headerCollapseProgress,
+        isScrolled = isPageScrolled,
+        modifier = modifier,
+        stickyHeader = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.space4, vertical = spacing.space2),
+                verticalArrangement = Arrangement.spacedBy(spacing.space3)
+            ) {
             Text(
                 text = "Favourites & Rankings",
                 style = MaterialTheme.typography.displayMedium,
@@ -211,12 +235,18 @@ fun RankingsScreen(
                 }
             }
         }
-
+    }
+    ) { contentTopPadding ->
         if (rankedList.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = spacing.space4, end = spacing.space4, top = spacing.space2, bottom = bottomPadding)
+                    .padding(
+                        start = spacing.space4,
+                        end = spacing.space4,
+                        top = contentTopPadding + spacing.space2,
+                        bottom = bottomPadding
+                    )
             ) {
                 EmptyStateView(
                     title = "No Titles in $emptyScopeLabel",
@@ -229,7 +259,14 @@ fun RankingsScreen(
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(start = spacing.space4, end = spacing.space4, top = spacing.space2, bottom = bottomPadding),
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = spacing.space4,
+                    end = spacing.space4,
+                    top = contentTopPadding + spacing.space2,
+                    bottom = bottomPadding
+                ),
                 verticalArrangement = Arrangement.spacedBy(spacing.space4)
             ) {
                 itemsIndexed(rankedList, key = { _, item -> item.id }) { index, item ->

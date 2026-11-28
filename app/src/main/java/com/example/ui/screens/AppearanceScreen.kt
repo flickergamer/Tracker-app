@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -50,6 +51,7 @@ import com.example.ui.components.FloatingBottomBarClearance
 import com.example.ui.components.GlassIconButton
 import com.example.ui.components.NeonGlassCard
 import com.example.ui.components.NeonPrimaryButton
+import com.example.ui.components.ObserveScrollTopState
 import com.example.ui.components.neonGlow
 import com.example.ui.components.pressScale
 import com.example.ui.components.zenixFocusRing
@@ -77,7 +79,9 @@ fun AppearanceScreen(
     currentAccent: ZenixAccentColor,
     onApplyAppearance: (AppThemeMode, ZenixAccentColor) -> Unit,
     onBack: () -> Unit,
+    topPadding: Dp = 0.dp,
     bottomPadding: Dp = FloatingBottomBarClearance,
+    onScrollAtTopChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalZenixTokens.current
@@ -88,14 +92,18 @@ fun AppearanceScreen(
 
     BackHandler(onBack = onBack)
 
+    val listState = rememberLazyListState()
+    ObserveScrollTopState(listState, onScrollAtTopChanged)
+
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .imePadding(),
         contentPadding = PaddingValues(
             start = spacing.space4,
             end = spacing.space4,
-            top = spacing.space2,
+            top = topPadding + spacing.space2,
             bottom = bottomPadding
         ),
         verticalArrangement = Arrangement.spacedBy(spacing.space4)

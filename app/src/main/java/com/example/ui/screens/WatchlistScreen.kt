@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,6 +35,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,9 +64,11 @@ import com.example.ui.components.NeonGlassCard
 import com.example.ui.components.NeonGlassChip
 import com.example.ui.components.NeonGlassDialog
 import com.example.ui.components.NeonPrimaryButton
+import com.example.ui.components.ObserveScrollTopState
 import com.example.ui.components.PosterArtwork
 import com.example.ui.components.StaggeredFadeItem
 import com.example.ui.components.ZenixEmptyState
+import com.example.ui.components.ZenixStickyHeaderScaffold
 import com.example.ui.components.priorityColor
 import com.example.ui.components.themedCategoryColor
 import com.example.ui.components.zenixHeading
@@ -88,7 +93,13 @@ fun WatchlistScreen(
     onDeleteItem: (MediaItem) -> Unit,
     onBack: () -> Unit = {},
     onTryRandomPicker: () -> Unit = {},
+    topPadding: Dp = 0.dp,
+    headerContentHeightPx: Float = 0f,
+    headerCollapseProgress: Float = 0f,
+    isPageScrolled: Boolean = false,
     bottomPadding: Dp = FloatingBottomBarClearance,
+    onScrollAtTopChanged: (Boolean) -> Unit = {},
+    onModalOpenChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -131,13 +142,35 @@ fun WatchlistScreen(
         }
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = spacing.space4, vertical = spacing.space2),
-            verticalArrangement = Arrangement.spacedBy(spacing.space3)
-        ) {
+    LaunchedEffect(moveCandidate) {
+        onModalOpenChanged(moveCandidate != null)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onModalOpenChanged(false) }
+    }
+
+    val listState = rememberLazyListState()
+    if (filtered.isEmpty()) {
+        LaunchedEffect(filtered.isEmpty()) {
+            onScrollAtTopChanged(true)
+        }
+    } else {
+        ObserveScrollTopState(listState, onScrollAtTopChanged)
+    }
+
+    ZenixStickyHeaderScaffold(
+        topHeaderHeightDp = topPadding,
+        headerContentHeightPx = headerContentHeightPx,
+        headerCollapseProgress = headerCollapseProgress,
+        isScrolled = isPageScrolled,
+        modifier = modifier,
+        stickyHeader = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.space4, vertical = spacing.space2),
+                verticalArrangement = Arrangement.spacedBy(spacing.space3)
+            ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -238,7 +271,8 @@ fun WatchlistScreen(
                 }
             }
         }
-
+    }
+    ) { contentTopPadding ->
         if (watchlistItems.isEmpty()) {
             ZenixEmptyState(
                 icon = Icons.Rounded.Bookmark,
@@ -251,7 +285,7 @@ fun WatchlistScreen(
                 onSecondaryAction = onTryRandomPicker,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(bottom = bottomPadding)
+                    .padding(top = contentTopPadding, bottom = bottomPadding)
             )
         } else if (filtered.isEmpty()) {
             ZenixEmptyState(
@@ -267,14 +301,16 @@ fun WatchlistScreen(
                 },
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(bottom = bottomPadding)
+                    .padding(top = contentTopPadding, bottom = bottomPadding)
             )
         } else {
             LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = spacing.space4,
                     end = spacing.space4,
-                    top = spacing.space2,
+                    top = contentTopPadding + spacing.space2,
                     bottom = bottomPadding
                 ),
                 verticalArrangement = Arrangement.spacedBy(spacing.space4)

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -34,6 +35,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -70,8 +73,10 @@ import com.example.ui.components.NeonGlassDialog
 import com.example.ui.components.NeonGlassTextField
 import com.example.ui.components.NeonPrimaryButton
 import com.example.ui.components.NeonProgressBar
+import com.example.ui.components.ObserveScrollTopState
 import com.example.ui.components.PosterArtwork
 import com.example.ui.components.RatingPill
+import com.example.ui.components.ZenixStickyHeaderScaffold
 import com.example.ui.components.themedCategoryColor
 import com.example.ui.components.themedPaletteColor
 import com.example.ui.components.zenixHeading
@@ -101,7 +106,13 @@ fun SmartHubScreen(
     onIncrementRewatch: (MediaItem) -> Unit,
     onSaveQuote: (QuoteItem, Boolean) -> Unit,
     onDeleteQuote: (QuoteItem) -> Unit,
+    topPadding: Dp = 0.dp,
+    headerContentHeightPx: Float = 0f,
+    headerCollapseProgress: Float = 0f,
+    isPageScrolled: Boolean = false,
     bottomPadding: Dp = FloatingBottomBarClearance,
+    onScrollAtTopChanged: (Boolean) -> Unit = {},
+    onModalOpenChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalZenixTokens.current
@@ -129,42 +140,65 @@ fun SmartHubScreen(
     var editingQuote by remember { mutableStateOf<QuoteItem?>(null) }
     var showQuoteDialog by remember { mutableStateOf(false) }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = spacing.space4, vertical = spacing.space3),
-            verticalArrangement = Arrangement.spacedBy(spacing.space3)
-        ) {
-            Text(
-                text = "Smart Discovery",
-                style = MaterialTheme.typography.displayMedium,
-                color = tokens.textPrimary,
-                modifier = Modifier.zenixHeading()
-            )
-            val tabScrollState = rememberScrollState()
-            HorizontalScrollFadeBox(
-                scrollState = tabScrollState,
-                modifier = Modifier.fillMaxWidth()
+    LaunchedEffect(showQuoteDialog) {
+        onModalOpenChanged(showQuoteDialog)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onModalOpenChanged(false) }
+    }
+
+    val listState = remember(selectedTab) { androidx.compose.foundation.lazy.LazyListState() }
+    ObserveScrollTopState(listState, onScrollAtTopChanged)
+
+    ZenixStickyHeaderScaffold(
+        topHeaderHeightDp = topPadding,
+        headerContentHeightPx = headerContentHeightPx,
+        headerCollapseProgress = headerCollapseProgress,
+        isScrolled = isPageScrolled,
+        modifier = modifier,
+        stickyHeader = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.space4, vertical = spacing.space2),
+                verticalArrangement = Arrangement.spacedBy(spacing.space3)
             ) {
-                Row(
-                    modifier = Modifier.horizontalScroll(tabScrollState),
-                    horizontalArrangement = Arrangement.spacedBy(spacing.space2)
+                Text(
+                    text = "Smart Discovery",
+                    style = MaterialTheme.typography.displayMedium,
+                    color = tokens.textPrimary,
+                    modifier = Modifier.zenixHeading()
+                )
+                val tabScrollState = rememberScrollState()
+                HorizontalScrollFadeBox(
+                    scrollState = tabScrollState,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    tabs.forEachIndexed { idx, label ->
-                        NeonGlassChip(
-                            label = label,
-                            selected = selectedTab == idx,
-                            onClick = { selectedTab = idx },
-                            accentColor = themedPaletteColor(idx)
-                        )
+                    Row(
+                        modifier = Modifier.horizontalScroll(tabScrollState),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.space2)
+                    ) {
+                        tabs.forEachIndexed { idx, label ->
+                            NeonGlassChip(
+                                label = label,
+                                selected = selectedTab == idx,
+                                onClick = { selectedTab = idx },
+                                accentColor = themedPaletteColor(idx)
+                            )
+                        }
                     }
                 }
             }
         }
-
+    ) { contentTopPadding ->
         LazyColumn(
-            contentPadding = PaddingValues(start = spacing.space4, end = spacing.space4, top = spacing.space2, bottom = bottomPadding),
+            state = listState,
+            contentPadding = PaddingValues(
+                start = spacing.space4,
+                end = spacing.space4,
+                top = contentTopPadding + spacing.space2,
+                bottom = bottomPadding
+            ),
             verticalArrangement = Arrangement.spacedBy(spacing.space4),
             modifier = Modifier.fillMaxSize()
         ) {
