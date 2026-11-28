@@ -55,6 +55,7 @@ import com.example.data.model.MediaItem
 import com.example.data.model.WatchStatus
 import com.example.data.model.WatchlistPriority
 import com.example.data.model.formatWatchTime
+import com.example.data.model.pluralizeTitles
 import com.example.data.tmdb.TmdbImageContext
 import com.example.ui.components.FloatingBottomBarClearance
 import com.example.ui.components.GlassIconButton
@@ -64,8 +65,9 @@ import com.example.ui.components.NeonGlassCard
 import com.example.ui.components.NeonGlassChip
 import com.example.ui.components.NeonGlassDialog
 import com.example.ui.components.NeonPrimaryButton
-import com.example.ui.components.ObserveScrollTopState
+import com.example.ui.components.ObserveScrollState
 import com.example.ui.components.PosterArtwork
+import com.example.ui.components.ProvideFirstVisitAnimation
 import com.example.ui.components.StaggeredFadeItem
 import com.example.ui.components.ZenixEmptyState
 import com.example.ui.components.ZenixStickyHeaderScaffold
@@ -98,7 +100,8 @@ fun WatchlistScreen(
     headerCollapseProgress: Float = 0f,
     isPageScrolled: Boolean = false,
     bottomPadding: Dp = FloatingBottomBarClearance,
-    onScrollAtTopChanged: (Boolean) -> Unit = {},
+    onScrollMetricsChanged: (Boolean, Boolean, Boolean) -> Unit = { _, _, _ -> },
+    onContentHeightChanged: () -> Unit = {},
     onModalOpenChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -152,170 +155,214 @@ fun WatchlistScreen(
     val listState = rememberLazyListState()
     if (filtered.isEmpty()) {
         LaunchedEffect(filtered.isEmpty()) {
-            onScrollAtTopChanged(true)
+            onScrollMetricsChanged(true, false, true)
         }
     } else {
-        ObserveScrollTopState(listState, onScrollAtTopChanged)
+        ObserveScrollState(listState, onScrollMetricsChanged)
     }
 
-    ZenixStickyHeaderScaffold(
-        topHeaderHeightDp = topPadding,
-        headerContentHeightPx = headerContentHeightPx,
-        headerCollapseProgress = headerCollapseProgress,
-        isScrolled = isPageScrolled,
-        modifier = modifier,
-        stickyHeader = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = spacing.space4, vertical = spacing.space2),
-                verticalArrangement = Arrangement.spacedBy(spacing.space3)
-            ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(spacing.space3)
-                ) {
-                    GlassIconButton(
-                        onClick = onBack,
-                        glowColor = tokens.primaryAccent,
-                        size = 48.dp,
-                        modifier = Modifier.testTag("watchlist_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
-                            tint = tokens.textPrimary
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = "Watchlist",
-                            style = MaterialTheme.typography.displayMedium,
-                            color = tokens.textPrimary,
-                            modifier = Modifier.zenixHeading()
-                        )
-                        if (watchlistItems.isNotEmpty()) {
-                            Text(
-                                text = "${filtered.size} upcoming titles",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = tokens.textSecondary
-                            )
-                        }
-                    }
-                }
-
-                if (watchlistItems.isNotEmpty()) {
-                    NeonPrimaryButton(
-                        onClick = onAddWatchlistItem,
-                        cornerRadius = radii.sm,
-                        contentPadding = PaddingValues(horizontal = spacing.space4, vertical = spacing.space2),
-                        modifier = Modifier.testTag("watchlist_add_button")
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(spacing.space1))
-                        Text("Add", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-
-            if (watchlistItems.isNotEmpty()) {
-                val chipScrollState = rememberScrollState()
-                HorizontalScrollFadeBox(
-                    scrollState = chipScrollState,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.horizontalScroll(chipScrollState),
-                        horizontalArrangement = Arrangement.spacedBy(spacing.space2)
-                    ) {
-                        NeonGlassChip(
-                            label = if (sortByPriority) "Sort: Priority" else "Sort: Date Added",
-                            selected = sortByPriority,
-                            onClick = { sortByPriority = !sortByPriority },
-                            accentColor = tokens.tertiaryAccent
-                        )
-                        WatchlistPriority.entries.forEach { p ->
-                            NeonGlassChip(
-                                label = p.label,
-                                selected = selectedPriority == p,
-                                onClick = { selectedPriority = if (selectedPriority == p) null else p },
-                                accentColor = priorityColor(p)
-                            )
-                        }
-                        WatchlistDurationFilter.entries
-                            .filter { it != WatchlistDurationFilter.ALL }
-                            .forEach { df ->
-                                NeonGlassChip(
-                                    label = df.label,
-                                    selected = durationFilter == df,
-                                    onClick = {
-                                        durationFilter = if (durationFilter == df) WatchlistDurationFilter.ALL else df
-                                    },
-                                    accentColor = NeonGreen
-                                )
-                            }
-                        MediaCategory.entries.forEach { c ->
-                            NeonGlassChip(
-                                label = c.label,
-                                selected = selectedCategory == c,
-                                onClick = { selectedCategory = if (selectedCategory == c) null else c },
-                                accentColor = themedCategoryColor(c)
-                            )
-                        }
-                    }
-                }
-            }
+    var contentObserverMounted by remember { mutableStateOf(false) }
+    LaunchedEffect(filtered.size, watchlistItems.isEmpty()) {
+        if (contentObserverMounted) {
+            onContentHeightChanged()
+        } else {
+            contentObserverMounted = true
         }
     }
-    ) { contentTopPadding ->
-        if (watchlistItems.isEmpty()) {
-            ZenixEmptyState(
-                icon = Icons.Rounded.Bookmark,
-                title = "Your watchlist is empty",
-                subtitle = "Save movies and shows you want to watch next, and they will show up here.",
-                accentColor = NeonPurple,
-                primaryActionLabel = "Add your first title",
-                onPrimaryAction = onAddWatchlistItem,
-                secondaryActionLabel = "Try Random Picker",
-                onSecondaryAction = onTryRandomPicker,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = contentTopPadding, bottom = bottomPadding)
-            )
-        } else if (filtered.isEmpty()) {
-            ZenixEmptyState(
-                icon = Icons.Rounded.SearchOff,
-                title = "No matching titles",
-                subtitle = "Try clearing your priority, length, or category filters to view your saved watchlist.",
-                accentColor = tokens.tertiaryAccent,
-                primaryActionLabel = "Reset Filters",
-                onPrimaryAction = {
-                    selectedCategory = null
-                    selectedPriority = null
-                    durationFilter = WatchlistDurationFilter.ALL
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = contentTopPadding, bottom = bottomPadding)
-            )
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = spacing.space4,
-                    end = spacing.space4,
-                    top = contentTopPadding + spacing.space2,
-                    bottom = bottomPadding
-                ),
-                verticalArrangement = Arrangement.spacedBy(spacing.space4)
-            ) {
-                itemsIndexed(filtered, key = { _, item -> item.id }) { idx, item ->
+
+    ProvideFirstVisitAnimation(pageKey = "watchlist") {
+        ZenixStickyHeaderScaffold(
+            topHeaderHeightDp = topPadding,
+            headerContentHeightPx = headerContentHeightPx,
+            headerCollapseProgress = headerCollapseProgress,
+            isScrolled = isPageScrolled,
+            modifier = modifier,
+            scrollableTitleHeader = {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = spacing.space4,
+                            end = spacing.space4,
+                            top = spacing.space1,
+                            bottom = spacing.space2
+                        ),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.space3)
+                    ) {
+                        GlassIconButton(
+                            onClick = onBack,
+                            glowColor = tokens.primaryAccent,
+                            size = 48.dp,
+                            modifier = Modifier.testTag("watchlist_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back",
+                                tint = tokens.textPrimary
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "Watchlist",
+                                style = MaterialTheme.typography.displayMedium,
+                                color = tokens.textPrimary,
+                                modifier = Modifier.zenixHeading()
+                            )
+                            if (watchlistItems.isNotEmpty()) {
+                                Text(
+                                    text = "${filtered.size} upcoming ${pluralizeTitles(filtered.size)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.textSecondary
+                                )
+                            }
+                        }
+                    }
+
+                    if (watchlistItems.isNotEmpty()) {
+                        NeonPrimaryButton(
+                            onClick = onAddWatchlistItem,
+                            cornerRadius = radii.sm,
+                            contentPadding = PaddingValues(horizontal = spacing.space4, vertical = spacing.space2),
+                            modifier = Modifier.testTag("watchlist_add_button")
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(spacing.space1))
+                            Text("Add", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            },
+            scrollOffsetPxProvider = {
+                if (filtered.isEmpty()) 0
+                else if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset
+                else Int.MAX_VALUE
+            },
+            stickyHeader = {
+                if (watchlistItems.isNotEmpty()) {
+                    val chipScrollState = rememberScrollState()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = spacing.space4,
+                                end = spacing.space4,
+                                top = spacing.space1,
+                                bottom = spacing.space2
+                            )
+                    ) {
+                        HorizontalScrollFadeBox(
+                            scrollState = chipScrollState,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.horizontalScroll(chipScrollState),
+                                horizontalArrangement = Arrangement.spacedBy(spacing.space2)
+                            ) {
+                                NeonGlassChip(
+                                    label = if (sortByPriority) "Sort: Priority" else "Sort: Date Added",
+                                    selected = sortByPriority,
+                                    onClick = { sortByPriority = !sortByPriority },
+                                    accentColor = tokens.tertiaryAccent
+                                )
+                                WatchlistPriority.entries.forEach { p ->
+                                    NeonGlassChip(
+                                        label = p.label,
+                                        selected = selectedPriority == p,
+                                        onClick = { selectedPriority = if (selectedPriority == p) null else p },
+                                        accentColor = priorityColor(p)
+                                    )
+                                }
+                                WatchlistDurationFilter.entries
+                                    .filter { it != WatchlistDurationFilter.ALL }
+                                    .forEach { df ->
+                                        NeonGlassChip(
+                                            label = df.label,
+                                            selected = durationFilter == df,
+                                            onClick = {
+                                                durationFilter = if (durationFilter == df) WatchlistDurationFilter.ALL else df
+                                            },
+                                            accentColor = NeonGreen
+                                        )
+                                    }
+                                MediaCategory.entries.forEach { c ->
+                                    NeonGlassChip(
+                                        label = c.label,
+                                        selected = selectedCategory == c,
+                                        onClick = { selectedCategory = if (selectedCategory == c) null else c },
+                                        accentColor = themedCategoryColor(c)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        ) { listTopPadding, _, scrollableTitleInList ->
+            if (watchlistItems.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = listTopPadding, bottom = bottomPadding)
+                ) {
+                    scrollableTitleInList()
+                    ZenixEmptyState(
+                        icon = Icons.Rounded.Bookmark,
+                        title = "Your watchlist is empty",
+                        subtitle = "Save movies and shows you want to watch next, and they will show up here.",
+                        accentColor = NeonPurple,
+                        primaryActionLabel = "Add your first title",
+                        onPrimaryAction = onAddWatchlistItem,
+                        secondaryActionLabel = "Try Random Picker",
+                        onSecondaryAction = onTryRandomPicker,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+                }
+            } else if (filtered.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = listTopPadding, bottom = bottomPadding)
+                ) {
+                    scrollableTitleInList()
+                    ZenixEmptyState(
+                        icon = Icons.Rounded.SearchOff,
+                        title = "No matching titles",
+                        subtitle = "Try clearing your priority, length, or category filters to view your saved watchlist.",
+                        accentColor = tokens.tertiaryAccent,
+                        primaryActionLabel = "Reset Filters",
+                        onPrimaryAction = {
+                            selectedCategory = null
+                            selectedPriority = null
+                            durationFilter = WatchlistDurationFilter.ALL
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = spacing.space4,
+                        end = spacing.space4,
+                        top = listTopPadding + spacing.space1,
+                        bottom = bottomPadding
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(spacing.space4)
+                ) {
+                    item(key = "watchlist_page_header") {
+                        scrollableTitleInList()
+                    }
+                    itemsIndexed(filtered, key = { _, item -> item.id }) { idx, item ->
                     val pColor = priorityColor(item.priorityEnum)
                     StaggeredFadeItem(index = idx) {
                         NeonGlassCard(
@@ -457,4 +504,5 @@ fun WatchlistScreen(
             )
         }
     }
+}
 }

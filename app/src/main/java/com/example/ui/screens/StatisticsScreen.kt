@@ -39,6 +39,7 @@ import com.example.data.model.DashboardStats
 import com.example.data.model.MediaItem
 import com.example.data.model.UserProfile
 import com.example.data.model.formatWatchTime
+import com.example.data.model.pluralizeTitles
 import com.example.ui.components.ChartSlice
 import com.example.ui.components.DonutChartCard
 import com.example.ui.components.EmptyStateView
@@ -49,11 +50,10 @@ import com.example.ui.components.NeonGlassCard
 import com.example.ui.components.NeonPrimaryButton
 import com.example.ui.components.NeonProgressBar
 import com.example.ui.components.NeonRatingStars
-import com.example.ui.components.ObserveScrollTopState
+import com.example.ui.components.ObserveScrollState
 import com.example.ui.components.RatingPill
 import com.example.ui.components.StatKpiCard
 import com.example.ui.components.VerticalBarChartCard
-import com.example.ui.components.rememberAnimatedLongCount
 import com.example.ui.components.statusColor
 import com.example.ui.components.themedPastelFill
 import com.example.ui.components.zenixHeading
@@ -77,18 +77,18 @@ fun StatisticsScreen(
     onOpenYearInReview: () -> Unit = {},
     topPadding: Dp = 0.dp,
     bottomPadding: Dp = FloatingBottomBarClearance,
-    onScrollAtTopChanged: (Boolean) -> Unit = {},
+    onScrollMetricsChanged: (Boolean, Boolean, Boolean) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalZenixTokens.current
     val spacing = LocalZenixSpacing.current
     val radii = LocalZenixRadii.current
-    val animatedMovieMins = rememberAnimatedLongCount(stats.moviesWatchTimeMinutes.coerceAtLeast(0L))
-    val animatedSeriesMins = rememberAnimatedLongCount(stats.seriesWatchTimeMinutes.coerceAtLeast(0L))
-    val animatedAnimeMins = rememberAnimatedLongCount(stats.animeWatchTimeMinutes.coerceAtLeast(0L))
-    val animatedKDramaMins = rememberAnimatedLongCount(stats.kDramaWatchTimeMinutes.coerceAtLeast(0L))
+    val movieMins = stats.moviesWatchTimeMinutes.coerceAtLeast(0L)
+    val seriesMins = stats.seriesWatchTimeMinutes.coerceAtLeast(0L)
+    val animeMins = stats.animeWatchTimeMinutes.coerceAtLeast(0L)
+    val kDramaMins = stats.kDramaWatchTimeMinutes.coerceAtLeast(0L)
     val listState = rememberLazyListState()
-    ObserveScrollTopState(listState, onScrollAtTopChanged)
+    ObserveScrollState(listState, onScrollMetricsChanged)
 
     LazyColumn(
         state = listState,
@@ -105,7 +105,7 @@ fun StatisticsScreen(
                     modifier = Modifier.zenixHeading()
                 )
                 Text(
-                    text = "Computed live from ${allItems.size} library records",
+                    text = "Computed live from ${stats.totalTitles} ${pluralizeTitles(stats.totalTitles)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = tokens.textSecondary
                 )
@@ -297,29 +297,29 @@ fun StatisticsScreen(
                         )
                         StatWatchTimeBarRow(
                             label = "Movies",
-                            minutes = animatedMovieMins,
-                            progress = stats.moviesWatchTimeMinutes.coerceAtLeast(0L).toFloat() / maxMins,
+                            minutes = movieMins,
+                            progress = movieMins.toFloat() / maxMins,
                             startColor = NeonCyan,
                             endColor = NeonPurple
                         )
                         StatWatchTimeBarRow(
                             label = "Web Series",
-                            minutes = animatedSeriesMins,
-                            progress = stats.seriesWatchTimeMinutes.coerceAtLeast(0L).toFloat() / maxMins,
+                            minutes = seriesMins,
+                            progress = seriesMins.toFloat() / maxMins,
                             startColor = NeonPink,
                             endColor = NeonPink
                         )
                         StatWatchTimeBarRow(
                             label = "Anime",
-                            minutes = animatedAnimeMins,
-                            progress = stats.animeWatchTimeMinutes.coerceAtLeast(0L).toFloat() / maxMins,
+                            minutes = animeMins,
+                            progress = animeMins.toFloat() / maxMins,
                             startColor = NeonGreen,
                             endColor = NeonCyan
                         )
                         StatWatchTimeBarRow(
                             label = "K-Drama",
-                            minutes = animatedKDramaMins,
-                            progress = stats.kDramaWatchTimeMinutes.coerceAtLeast(0L).toFloat() / maxMins,
+                            minutes = kDramaMins,
+                            progress = kDramaMins.toFloat() / maxMins,
                             startColor = NeonAmber,
                             endColor = NeonPink
                         )

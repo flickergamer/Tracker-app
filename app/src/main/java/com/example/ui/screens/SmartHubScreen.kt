@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -73,7 +74,7 @@ import com.example.ui.components.NeonGlassDialog
 import com.example.ui.components.NeonGlassTextField
 import com.example.ui.components.NeonPrimaryButton
 import com.example.ui.components.NeonProgressBar
-import com.example.ui.components.ObserveScrollTopState
+import com.example.ui.components.ObserveScrollState
 import com.example.ui.components.PosterArtwork
 import com.example.ui.components.RatingPill
 import com.example.ui.components.ZenixStickyHeaderScaffold
@@ -111,7 +112,7 @@ fun SmartHubScreen(
     headerCollapseProgress: Float = 0f,
     isPageScrolled: Boolean = false,
     bottomPadding: Dp = FloatingBottomBarClearance,
-    onScrollAtTopChanged: (Boolean) -> Unit = {},
+    onScrollMetricsChanged: (Boolean, Boolean, Boolean) -> Unit = { _, _, _ -> },
     onModalOpenChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -148,7 +149,7 @@ fun SmartHubScreen(
     }
 
     val listState = remember(selectedTab) { androidx.compose.foundation.lazy.LazyListState() }
-    ObserveScrollTopState(listState, onScrollAtTopChanged)
+    ObserveScrollState(listState, onScrollMetricsChanged)
 
     ZenixStickyHeaderScaffold(
         topHeaderHeightDp = topPadding,
@@ -156,12 +157,16 @@ fun SmartHubScreen(
         headerCollapseProgress = headerCollapseProgress,
         isScrolled = isPageScrolled,
         modifier = modifier,
-        stickyHeader = {
-            Column(
+        scrollableTitleHeader = {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = spacing.space4, vertical = spacing.space2),
-                verticalArrangement = Arrangement.spacedBy(spacing.space3)
+                    .padding(
+                        start = spacing.space4,
+                        end = spacing.space4,
+                        top = spacing.space1,
+                        bottom = spacing.space2
+                    )
             ) {
                 Text(
                     text = "Smart Discovery",
@@ -169,7 +174,24 @@ fun SmartHubScreen(
                     color = tokens.textPrimary,
                     modifier = Modifier.zenixHeading()
                 )
-                val tabScrollState = rememberScrollState()
+            }
+        },
+        scrollOffsetPxProvider = {
+            if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset
+            else Int.MAX_VALUE
+        },
+        stickyHeader = {
+            val tabScrollState = rememberScrollState()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = spacing.space4,
+                        end = spacing.space4,
+                        top = spacing.space1,
+                        bottom = spacing.space2
+                    )
+            ) {
                 HorizontalScrollFadeBox(
                     scrollState = tabScrollState,
                     modifier = Modifier.fillMaxWidth()
@@ -190,18 +212,21 @@ fun SmartHubScreen(
                 }
             }
         }
-    ) { contentTopPadding ->
+    ) { listTopPadding, _, scrollableTitleInList ->
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(
                 start = spacing.space4,
                 end = spacing.space4,
-                top = contentTopPadding + spacing.space2,
+                top = listTopPadding + spacing.space1,
                 bottom = bottomPadding
             ),
             verticalArrangement = Arrangement.spacedBy(spacing.space4),
             modifier = Modifier.fillMaxSize()
         ) {
+            item(key = "smart_hub_page_header") {
+                scrollableTitleInList()
+            }
             when (selectedTab) {
                 0 -> {
                     item {

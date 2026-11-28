@@ -51,7 +51,7 @@ import com.example.ui.components.FloatingBottomBarClearance
 import com.example.ui.components.GlassIconButton
 import com.example.ui.components.NeonGlassCard
 import com.example.ui.components.NeonPrimaryButton
-import com.example.ui.components.ObserveScrollTopState
+import com.example.ui.components.ObserveScrollState
 import com.example.ui.components.neonGlow
 import com.example.ui.components.pressScale
 import com.example.ui.components.zenixFocusRing
@@ -81,7 +81,7 @@ fun AppearanceScreen(
     onBack: () -> Unit,
     topPadding: Dp = 0.dp,
     bottomPadding: Dp = FloatingBottomBarClearance,
-    onScrollAtTopChanged: (Boolean) -> Unit = {},
+    onScrollMetricsChanged: (Boolean, Boolean, Boolean) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalZenixTokens.current
@@ -93,7 +93,7 @@ fun AppearanceScreen(
     BackHandler(onBack = onBack)
 
     val listState = rememberLazyListState()
-    ObserveScrollTopState(listState, onScrollAtTopChanged)
+    ObserveScrollState(listState, onScrollMetricsChanged)
 
     LazyColumn(
         state = listState,

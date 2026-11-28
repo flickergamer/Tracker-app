@@ -48,6 +48,7 @@ import com.example.data.model.MediaItem
 import com.example.data.model.UserProfile
 import com.example.data.model.WatchStatus
 import com.example.data.model.formatWatchTime
+import com.example.data.model.pluralizeTitles
 import com.example.data.tmdb.TmdbImageContext
 import com.example.ui.components.FloatingBottomBarClearance
 import com.example.ui.components.GlassSecondaryButton
@@ -56,12 +57,11 @@ import com.example.ui.components.NeonGlassCard
 import com.example.ui.components.NeonGlassChip
 import com.example.ui.components.NeonPrimaryButton
 import com.example.ui.components.NeonProgressBar
-import com.example.ui.components.ObserveScrollTopState
+import com.example.ui.components.ObserveScrollState
 import com.example.ui.components.PosterArtwork
+import com.example.ui.components.ProvideFirstVisitAnimation
 import com.example.ui.components.RatingPill
 import com.example.ui.components.StaggeredFadeItem
-import com.example.ui.components.rememberAnimatedIntCount
-import com.example.ui.components.rememberAnimatedLongCount
 import com.example.ui.components.themedCategoryColor
 import com.example.ui.components.themedPaletteColor
 import com.example.ui.components.zenixFocusRing
@@ -91,7 +91,7 @@ fun DashboardScreen(
     onOpenRankings: () -> Unit = {},
     topPadding: Dp = 0.dp,
     bottomPadding: Dp = FloatingBottomBarClearance,
-    onScrollAtTopChanged: (Boolean) -> Unit = {},
+    onScrollMetricsChanged: (Boolean, Boolean, Boolean) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalZenixTokens.current
@@ -112,19 +112,12 @@ fun DashboardScreen(
             (stats.completedCount.toFloat() / stats.totalTitles.toFloat()).coerceIn(0f, 1f)
         } else 0f
     }
-
-    val animatedWatchTime = rememberAnimatedLongCount(stats.totalWatchTimeMinutes)
-    val animatedTotalTitles = rememberAnimatedIntCount(stats.totalTitles)
-    val animatedCompleted = rememberAnimatedIntCount(stats.completedCount)
-    val animatedMovies = rememberAnimatedIntCount(stats.totalMovies)
-    val animatedSeries = rememberAnimatedIntCount(stats.totalWebSeries)
-    val animatedAnime = rememberAnimatedIntCount(stats.totalAnime)
-    val animatedKDrama = rememberAnimatedIntCount(stats.totalKDrama)
-    val animatedPct = rememberAnimatedIntCount((completionRatio * 100f).roundToInt())
+    val completionPct = (completionRatio * 100f).roundToInt()
 
     val listState = rememberLazyListState()
-    ObserveScrollTopState(listState, onScrollAtTopChanged)
+    ObserveScrollState(listState, onScrollMetricsChanged)
 
+    ProvideFirstVisitAnimation(pageKey = "dashboard") {
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
@@ -319,7 +312,7 @@ fun DashboardScreen(
                         color = tokens.textSecondary
                     )
                     Text(
-                        text = "${formatWatchTime(animatedWatchTime)} across $animatedTotalTitles ${if (stats.totalTitles == 1) "title" else "titles"}",
+                        text = "${formatWatchTime(stats.totalWatchTimeMinutes)} across ${stats.totalTitles} ${pluralizeTitles(stats.totalTitles)}",
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
                         color = tokens.textPrimary
@@ -336,12 +329,12 @@ fun DashboardScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "$animatedCompleted completed",
+                            text = "${stats.completedCount} completed",
                             style = MaterialTheme.typography.labelMedium,
                             color = tokens.textSecondary
                         )
                         Text(
-                            text = "$animatedPct%",
+                            text = "$completionPct%",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = NeonCyan
@@ -376,19 +369,19 @@ fun DashboardScreen(
                 ) {
                     DashboardStatCell(
                         label = "Titles",
-                        value = animatedTotalTitles.toString(),
+                        value = stats.totalTitles.toString(),
                         accentColor = NeonPurple,
                         modifier = Modifier.weight(1f)
                     )
                     DashboardStatCell(
                         label = "Movies",
-                        value = animatedMovies.toString(),
+                        value = stats.totalMovies.toString(),
                         accentColor = NeonCyan,
                         modifier = Modifier.weight(1f)
                     )
                     DashboardStatCell(
                         label = "Series",
-                        value = animatedSeries.toString(),
+                        value = stats.totalWebSeries.toString(),
                         accentColor = NeonPink,
                         modifier = Modifier.weight(1f)
                     )
@@ -399,13 +392,13 @@ fun DashboardScreen(
                 ) {
                     DashboardStatCell(
                         label = "Anime",
-                        value = animatedAnime.toString(),
+                        value = stats.totalAnime.toString(),
                         accentColor = NeonGreen,
                         modifier = Modifier.weight(1f)
                     )
                     DashboardStatCell(
                         label = "K-Drama",
-                        value = animatedKDrama.toString(),
+                        value = stats.totalKDrama.toString(),
                         accentColor = NeonAmber,
                         modifier = Modifier.weight(1f)
                     )
@@ -581,6 +574,7 @@ fun DashboardScreen(
                 }
             }
         }
+    }
     }
 }
 

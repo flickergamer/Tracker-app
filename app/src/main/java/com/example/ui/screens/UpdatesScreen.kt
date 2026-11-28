@@ -49,7 +49,8 @@ import com.example.ui.components.GlassIconButton
 import com.example.ui.components.LiquidGlassHeroCard
 import com.example.ui.components.NeonGlassCard
 import com.example.ui.components.NeonPrimaryButton
-import com.example.ui.components.ObserveScrollTopState
+import com.example.ui.components.ObserveScrollState
+import com.example.ui.components.ProvideFirstVisitAnimation
 import com.example.ui.components.StaggeredFadeItem
 import com.example.ui.components.ZenixToggleSwitch
 import com.example.ui.components.neonGlow
@@ -140,7 +141,7 @@ fun UpdatesScreen(
     onUpdateApplied: (String) -> Unit = {},
     topPadding: Dp = 0.dp,
     bottomPadding: Dp = FloatingBottomBarClearance,
-    onScrollAtTopChanged: (Boolean) -> Unit = {},
+    onScrollMetricsChanged: (Boolean, Boolean, Boolean) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalZenixTokens.current
@@ -165,8 +166,9 @@ fun UpdatesScreen(
     BackHandler(onBack = onBack)
 
     val listState = rememberLazyListState()
-    ObserveScrollTopState(listState, onScrollAtTopChanged)
+    ObserveScrollState(listState, onScrollMetricsChanged)
 
+    ProvideFirstVisitAnimation(pageKey = "updates") {
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
@@ -488,5 +490,6 @@ fun UpdatesScreen(
                 }
             }
         }
+    }
     }
 }

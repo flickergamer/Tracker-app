@@ -102,10 +102,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.MediaCategory
 import com.example.data.model.MediaItem
 import com.example.data.model.WatchStatus
+import com.example.data.model.pluralizeTitles
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.FloatingBottomBarClearance
 import com.example.ui.components.GlassIconButton
 import com.example.ui.components.GlassSecondaryButton
+import com.example.ui.components.HideOnScrollController
 import com.example.ui.components.HorizontalScrollFadeBox
 import com.example.ui.components.MediaGridCard
 import com.example.ui.components.MovieTableView
@@ -114,7 +116,8 @@ import com.example.ui.components.NeonGlassChip
 import com.example.ui.components.NeonGlassDialog
 import com.example.ui.components.NeonPrimaryButton
 import com.example.ui.components.NeutralIconButton
-import com.example.ui.components.ObserveScrollTopState
+import com.example.ui.components.ObserveScrollState
+import com.example.ui.components.ProvideFirstVisitAnimation
 import com.example.ui.components.SeriesProgressCard
 import com.example.ui.components.StaggeredFadeItem
 import com.example.ui.components.ZenixStickyHeaderScaffold
@@ -184,7 +187,8 @@ fun MediaLibraryScreen(
     headerCollapseProgress: Float = 0f,
     isPageScrolled: Boolean = false,
     bottomPadding: Dp = FloatingBottomBarClearance,
-    onScrollAtTopChanged: (Boolean) -> Unit = {},
+    onScrollMetricsChanged: (Boolean, Boolean, Boolean) -> Unit = { _, _, _ -> },
+    onContentHeightChanged: () -> Unit = {},
     onModalOpenChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -221,6 +225,7 @@ fun MediaLibraryScreen(
     var showBulkDeleteConfirm by remember { mutableStateOf(false) }
     var pendingBulkStatus by remember { mutableStateOf(WatchStatus.COMPLETED) }
 
+    val fabScrollController = remember(mode) { HideOnScrollController(thresholdPx = 8f) }
     var fabVisible by remember(mode) { mutableStateOf(true) }
 
     val baseItems = remember(allItems, mode) {
@@ -313,18 +318,28 @@ fun MediaLibraryScreen(
 
     LaunchedEffect(filteredItems.isEmpty(), isSelectionMode) {
         if (filteredItems.isEmpty()) {
-            fabVisible = true
+            fabVisible = fabScrollController.updateScrollMetrics(atTop = true, scrollable = false, atBottom = true)
         }
     }
 
-    val nestedScrollConnection = remember(mode) {
+    var contentObserverMounted by remember(mode) { mutableStateOf(false) }
+    LaunchedEffect(isListView, filteredItems.size, selectedStatus, hasActiveFilters) {
+        if (contentObserverMounted) {
+            fabVisible = fabScrollController.resetForContentChange()
+            onContentHeightChanged()
+        } else {
+            contentObserverMounted = true
+        }
+    }
+
+    val nestedScrollConnection = remember(mode, fabScrollController) {
         object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < -8f) {
-                    fabVisible = false
-                } else if (available.y > 8f) {
-                    fabVisible = true
-                }
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                fabVisible = fabScrollController.onScrollDelta(consumed.y)
                 return Offset.Zero
             }
         }
@@ -354,13 +369,13 @@ fun MediaLibraryScreen(
     }
 
     val countSubtitle = if (selectedStatus != null || hasActiveFilters) {
-        "${filteredItems.size} of ${baseItems.size} ${if (baseItems.size == 1) "title" else "titles"}"
+        "${filteredItems.size} of ${baseItems.size} ${pluralizeTitles(baseItems.size)}"
     } else {
-        "${baseItems.size} ${if (baseItems.size == 1) "title" else "titles"}"
+        "${baseItems.size} ${pluralizeTitles(baseItems.size)}"
     }
 
     val modeNeon = themedCategoryColor(defaultAddCategory)
-    val contentBottomPadding = bottomPadding + 76.dp
+    val contentBottomPadding = bottomPadding + 88.dp
 
     val anyModalOpen = showFilterSheet || showBulkStatusDialog || showBulkDeleteConfirm || isSelectionMode
     LaunchedEffect(anyModalOpen) {
@@ -374,36 +389,121 @@ fun MediaLibraryScreen(
     val gridState = remember(mode) { androidx.compose.foundation.lazy.grid.LazyGridState() }
     val seriesListState = remember(mode) { androidx.compose.foundation.lazy.LazyListState() }
 
-    when {
-        filteredItems.isEmpty() -> LaunchedEffect(mode, isListView, filteredItems.isEmpty()) {
-            onScrollAtTopChanged(true)
-        }
-        isListView -> ObserveScrollTopState(listViewState, onScrollAtTopChanged)
-        mode == LibraryMode.MOVIES -> ObserveScrollTopState(gridState, onScrollAtTopChanged)
-        else -> ObserveScrollTopState(seriesListState, onScrollAtTopChanged)
+    val reportScrollMetrics: (Boolean, Boolean, Boolean) -> Unit = { isAtTop, isScrollable, isAtBottom ->
+        fabVisible = fabScrollController.updateScrollMetrics(isAtTop, isScrollable, isAtBottom)
+        onScrollMetricsChanged(isAtTop, isScrollable, isAtBottom)
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        ZenixStickyHeaderScaffold(
-            topHeaderHeightDp = topPadding,
-            headerContentHeightPx = headerContentHeightPx,
-            headerCollapseProgress = headerCollapseProgress,
-            isScrolled = isPageScrolled,
-            stickyHeader = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = spacing.space4, end = spacing.space4, top = spacing.space1, bottom = spacing.space3)
-                ) {
-                if (isSelectionMode) {
-                    NeonGlassCard(
+    when {
+        filteredItems.isEmpty() -> LaunchedEffect(mode, isListView, filteredItems.isEmpty()) {
+            reportScrollMetrics(true, false, true)
+        }
+        isListView -> ObserveScrollState(listViewState, reportScrollMetrics)
+        mode == LibraryMode.MOVIES -> ObserveScrollState(gridState, reportScrollMetrics)
+        else -> ObserveScrollState(seriesListState, reportScrollMetrics)
+    }
+
+    ProvideFirstVisitAnimation(pageKey = "library_${mode.storageKey}") {
+        Box(modifier = modifier.fillMaxSize()) {
+            ZenixStickyHeaderScaffold(
+                topHeaderHeightDp = topPadding,
+                headerContentHeightPx = headerContentHeightPx,
+                headerCollapseProgress = headerCollapseProgress,
+                isScrolled = isPageScrolled,
+                scrollableTitleHeader = if (isSelectionMode) null else {
+                    {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = spacing.space4,
+                                    end = spacing.space4,
+                                    top = spacing.space1,
+                                    bottom = spacing.space2
+                                ),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = headerTitle,
+                                    style = MaterialTheme.typography.headlineLarge,
+                                    fontSize = 24.sp,
+                                    lineHeight = 28.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = tokens.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.zenixHeading()
+                                )
+                                Text(
+                                    text = countSubtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            NeutralIconButton(
+                                onClick = {
+                                    val next = !isListView
+                                    isListView = next
+                                    scope.launch {
+                                        ThemePreferences.saveLibraryListView(context, mode.storageKey, next)
+                                    }
+                                },
+                                modifier = Modifier.testTag("library_view_toggle_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (isListView) Icons.Rounded.GridView else Icons.AutoMirrored.Rounded.ViewList,
+                                    contentDescription = if (isListView) "Switch to grid view" else "Switch to list view",
+                                    tint = tokens.textPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                },
+                scrollOffsetPxProvider = {
+                    if (filteredItems.isEmpty()) {
+                        0
+                    } else {
+                        val activeIndex = when {
+                            isListView -> listViewState.firstVisibleItemIndex
+                            mode == LibraryMode.MOVIES -> gridState.firstVisibleItemIndex
+                            else -> seriesListState.firstVisibleItemIndex
+                        }
+                        if (activeIndex == 0) {
+                            when {
+                                isListView -> listViewState.firstVisibleItemScrollOffset
+                                mode == LibraryMode.MOVIES -> gridState.firstVisibleItemScrollOffset
+                                else -> seriesListState.firstVisibleItemScrollOffset
+                            }
+                        } else {
+                            Int.MAX_VALUE
+                        }
+                    }
+                },
+                stickyHeader = {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = spacing.space4),
-                        accentColor = NeonCyan,
-                        cornerRadius = radii.lg,
-                        contentPadding = PaddingValues(spacing.space3)
+                            .padding(
+                                start = spacing.space4,
+                                end = spacing.space4,
+                                top = spacing.space1,
+                                bottom = spacing.space2
+                            )
                     ) {
+                        if (isSelectionMode) {
+                            NeonGlassCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = spacing.space2),
+                                accentColor = NeonCyan,
+                                cornerRadius = radii.lg,
+                                contentPadding = PaddingValues(spacing.space3)
+                            ) {
                         Column(verticalArrangement = Arrangement.spacedBy(spacing.space3)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -509,296 +609,265 @@ fun MediaLibraryScreen(
                             }
                         }
                     }
-                } else {
-                    // 2. Page header: Title + count on left, ONLY list/grid view toggle on right
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = headerTitle,
-                                style = MaterialTheme.typography.headlineLarge,
-                                fontSize = 24.sp,
-                                lineHeight = 28.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = tokens.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.zenixHeading()
-                            )
-                            Text(
-                                text = countSubtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = tokens.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        NeutralIconButton(
-                            onClick = {
-                                val next = !isListView
-                                isListView = next
-                                scope.launch {
-                                    ThemePreferences.saveLibraryListView(context, mode.storageKey, next)
-                                }
-                            },
-                            modifier = Modifier.testTag("library_view_toggle_button")
-                        ) {
-                            Icon(
-                                imageVector = if (isListView) Icons.Rounded.GridView else Icons.AutoMirrored.Rounded.ViewList,
-                                contentDescription = if (isListView) "Switch to grid view" else "Switch to list view",
-                                tint = tokens.textPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(spacing.space3))
-
-                    // 3. Status chips (scrollable with right-edge fade) + fixed Filter button on right
-                    val chipScrollState = rememberScrollState()
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.space2)
-                    ) {
-                        HorizontalScrollFadeBox(
-                            scrollState = chipScrollState,
-                            fadeLeft = false,
-                            fadeRight = true,
-                            modifier = Modifier.weight(1f)
-                        ) {
+                        } else {
+                            // Compact pinned bar: ONLY Status chips + fixed Filter button (+ active filter summary pills)
+                            val chipScrollState = rememberScrollState()
                             Row(
-                                modifier = Modifier.horizontalScroll(chipScrollState),
-                                horizontalArrangement = Arrangement.spacedBy(spacing.space2),
-                                verticalAlignment = Alignment.CenterVertically
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.space2)
                             ) {
-                                NeonGlassChip(
-                                    label = "All ${baseItems.size}",
-                                    selected = selectedStatus == null,
-                                    onClick = { selectedStatus = null },
-                                    accentColor = tokens.primaryAccent,
-                                    neutralUnselected = true
-                                )
-                                WatchStatus.entries.forEach { st ->
-                                    val count = statusCounts[st] ?: 0
-                                    if (count > 0) {
+                                HorizontalScrollFadeBox(
+                                    scrollState = chipScrollState,
+                                    fadeLeft = false,
+                                    fadeRight = true,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(chipScrollState),
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.space2),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
                                         NeonGlassChip(
-                                            label = "${st.shortChipLabel} $count",
-                                            selected = selectedStatus == st,
-                                            onClick = { selectedStatus = if (selectedStatus == st) null else st },
+                                            label = "All ${baseItems.size}",
+                                            selected = selectedStatus == null,
+                                            onClick = { selectedStatus = null },
                                             accentColor = tokens.primaryAccent,
                                             neutralUnselected = true
+                                        )
+                                        WatchStatus.entries.forEach { st ->
+                                            val count = statusCounts[st] ?: 0
+                                            if (count > 0) {
+                                                NeonGlassChip(
+                                                    label = "${st.shortChipLabel} $count",
+                                                    selected = selectedStatus == st,
+                                                    onClick = { selectedStatus = if (selectedStatus == st) null else st },
+                                                    accentColor = tokens.primaryAccent,
+                                                    neutralUnselected = true
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                NeutralIconButton(
+                                    onClick = { showFilterSheet = true },
+                                    showBadgeDot = hasActiveFilters,
+                                    badgeColor = tokens.primaryAccent,
+                                    modifier = Modifier.testTag("library_filter_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Tune,
+                                        contentDescription = "Filter and sort titles",
+                                        tint = tokens.textPrimary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+
+                            if (hasActiveFilters) {
+                                Spacer(modifier = Modifier.height(spacing.space2))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.space2),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (selectedGenre != null) {
+                                        ActiveFilterPill(
+                                            label = "$selectedGenre ×",
+                                            accentColor = tokens.primaryAccent,
+                                            onRemove = { selectedGenre = null }
+                                        )
+                                    }
+                                    if (selectedPlatform != null) {
+                                        ActiveFilterPill(
+                                            label = "$selectedPlatform ×",
+                                            accentColor = tokens.primaryAccent,
+                                            onRemove = { selectedPlatform = null }
+                                        )
+                                    }
+                                    if (minRating > 0.0) {
+                                        ActiveFilterPill(
+                                            label = "★ ${minRating.toInt()}+ ×",
+                                            accentColor = tokens.primaryAccent,
+                                            onRemove = { minRating = 0.0 }
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 44.dp)
+                                            .clip(RoundedCornerShape(radii.sm))
+                                            .clickable(role = Role.Button) {
+                                                selectedGenre = null
+                                                selectedPlatform = null
+                                                minRating = 0.0
+                                            }
+                                            .padding(horizontal = spacing.space2),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Clear all",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = tokens.primaryAccent
                                         )
                                     }
                                 }
                             }
                         }
-
-                        NeutralIconButton(
-                            onClick = { showFilterSheet = true },
-                            showBadgeDot = hasActiveFilters,
-                            badgeColor = tokens.primaryAccent,
-                            modifier = Modifier.testTag("library_filter_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Tune,
-                                contentDescription = "Filter and sort titles",
-                                tint = tokens.textPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
                     }
-
-                    // Active filter summary pills (shown only when sheet filters are active)
-                    if (hasActiveFilters) {
-                        Spacer(modifier = Modifier.height(spacing.space2))
-                        Row(
+                }
+            ) { listTopPadding, emptyTopPadding, scrollableTitleInList ->
+                // 4. Content (cards / list / empty state)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .nestedScroll(nestedScrollConnection)
+                ) {
+                    if (filteredItems.isEmpty()) {
+                        val emptyIcon = if (baseItems.isNotEmpty()) {
+                            Icons.Rounded.SearchOff
+                        } else when (mode) {
+                            LibraryMode.MOVIES -> Icons.Rounded.Movie
+                            LibraryMode.WEB_SERIES -> Icons.Rounded.Tv
+                            LibraryMode.ANIME -> Icons.Rounded.AutoAwesome
+                            LibraryMode.K_DRAMA -> Icons.Rounded.Favorite
+                        }
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(spacing.space2),
-                            verticalAlignment = Alignment.CenterVertically
+                                .fillMaxSize()
+                                .padding(
+                                    start = spacing.space4,
+                                    end = spacing.space4,
+                                    top = emptyTopPadding,
+                                    bottom = contentBottomPadding
+                                )
                         ) {
-                            if (selectedGenre != null) {
-                                ActiveFilterPill(
-                                    label = "$selectedGenre ×",
-                                    accentColor = tokens.primaryAccent,
-                                    onRemove = { selectedGenre = null }
-                                )
-                            }
-                            if (selectedPlatform != null) {
-                                ActiveFilterPill(
-                                    label = "$selectedPlatform ×",
-                                    accentColor = tokens.primaryAccent,
-                                    onRemove = { selectedPlatform = null }
-                                )
-                            }
-                            if (minRating > 0.0) {
-                                ActiveFilterPill(
-                                    label = "★ ${minRating.toInt()}+ ×",
-                                    accentColor = tokens.primaryAccent,
-                                    onRemove = { minRating = 0.0 }
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 44.dp)
-                                    .clip(RoundedCornerShape(radii.sm))
-                                    .clickable(role = Role.Button) {
+                            EmptyStateView(
+                                title = if (baseItems.isEmpty()) "No $headerTitle Yet" else "No Matching Titles",
+                                subtitle = if (baseItems.isEmpty())
+                                    "Start curating your $headerTitle collection with posters, ratings, reviews, and progress."
+                                else
+                                    "Try clearing your active filters or switching status.",
+                                actionLabel = if (baseItems.isEmpty()) "Add ${defaultAddCategory.label}" else "Reset Filters",
+                                accentColor = modeNeon,
+                                icon = emptyIcon,
+                                onAction = {
+                                    if (baseItems.isEmpty()) {
+                                        onAdd(defaultAddCategory)
+                                    } else {
+                                        selectedStatus = null
                                         selectedGenre = null
                                         selectedPlatform = null
                                         minRating = 0.0
                                     }
-                                    .padding(horizontal = spacing.space2),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "Clear all",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = tokens.primaryAccent
-                                )
-                            }
+                                }
+                            )
                         }
-                    }
-
-                }
-            }
-        }
-        ) { contentTopPadding ->
-            // 4. Content (cards / list / empty state)
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .nestedScroll(nestedScrollConnection)
-            ) {
-                if (filteredItems.isEmpty()) {
-                    val emptyIcon = if (baseItems.isNotEmpty()) {
-                        Icons.Rounded.SearchOff
-                    } else when (mode) {
-                        LibraryMode.MOVIES -> Icons.Rounded.Movie
-                        LibraryMode.WEB_SERIES -> Icons.Rounded.Tv
-                        LibraryMode.ANIME -> Icons.Rounded.AutoAwesome
-                        LibraryMode.K_DRAMA -> Icons.Rounded.Favorite
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(
+                    } else if (isListView) {
+                        LazyColumn(
+                            state = listViewState,
+                            contentPadding = PaddingValues(
                                 start = spacing.space4,
                                 end = spacing.space4,
-                                top = contentTopPadding,
+                                top = listTopPadding + spacing.space1,
                                 bottom = contentBottomPadding
-                            )
-                    ) {
-                        EmptyStateView(
-                            title = if (baseItems.isEmpty()) "No $headerTitle Yet" else "No Matching Titles",
-                            subtitle = if (baseItems.isEmpty())
-                                "Start curating your $headerTitle collection with posters, ratings, reviews, and progress."
-                            else
-                                "Try clearing your active filters or switching status.",
-                            actionLabel = if (baseItems.isEmpty()) "Add ${defaultAddCategory.label}" else "Reset Filters",
-                            accentColor = modeNeon,
-                            icon = emptyIcon,
-                            onAction = {
-                                if (baseItems.isEmpty()) {
-                                    onAdd(defaultAddCategory)
-                                } else {
-                                    selectedStatus = null
-                                    selectedGenre = null
-                                    selectedPlatform = null
-                                    minRating = 0.0
+                            ),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            if (!isSelectionMode) {
+                                item(key = "library_page_header") {
+                                    scrollableTitleInList()
                                 }
                             }
-                        )
-                    }
-                } else if (isListView) {
-                    LazyColumn(
-                        state = listViewState,
-                        contentPadding = PaddingValues(
-                            start = spacing.space4,
-                            end = spacing.space4,
-                            top = contentTopPadding + spacing.space1,
-                            bottom = contentBottomPadding
-                        ),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        item {
-                            MovieTableView(
-                                movies = filteredItems,
-                                onSelect = onSelect,
-                                onEdit = onEdit,
-                                onDelete = onDelete,
-                                accentColor = modeNeon
-                            )
-                        }
-                    }
-                } else if (mode == LibraryMode.MOVIES) {
-                    LazyVerticalGrid(
-                        state = gridState,
-                        columns = GridCells.Adaptive(minSize = 158.dp),
-                        contentPadding = PaddingValues(
-                            start = spacing.space4,
-                            end = spacing.space4,
-                            top = contentTopPadding + spacing.space1,
-                            bottom = contentBottomPadding
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(spacing.space3),
-                        horizontalArrangement = Arrangement.spacedBy(spacing.space3),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        itemsIndexed(visibleItems, key = { _, item -> item.id }) { idx, movie ->
-                            StaggeredFadeItem(index = idx) {
-                                MediaGridCard(
-                                    item = movie,
-                                    compact = compact,
-                                    onClick = {
-                                        if (isSelectionMode) toggleSelection(movie.id) else onSelect(movie)
-                                    },
-                                    onToggleFavourite = { onToggleFavourite(movie) },
-                                    onEdit = { onEdit(movie) },
-                                    onLongClick = { toggleSelection(movie.id) },
-                                    isSelectionMode = isSelectionMode,
-                                    isSelected = movie.id in selectedIds,
-                                    highPriority = idx < 4,
-                                    screenTag = "library_${mode.storageKey}"
+                            item(key = "library_table_view") {
+                                MovieTableView(
+                                    movies = filteredItems,
+                                    onSelect = onSelect,
+                                    onEdit = onEdit,
+                                    onDelete = onDelete,
+                                    accentColor = modeNeon
                                 )
                             }
                         }
-                        if (filteredItems.size > visibleItems.size) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = spacing.space2),
-                                    contentAlignment = Alignment.Center
+                    } else if (mode == LibraryMode.MOVIES) {
+                        LazyVerticalGrid(
+                            state = gridState,
+                            columns = GridCells.Adaptive(minSize = 158.dp),
+                            contentPadding = PaddingValues(
+                                start = spacing.space4,
+                                end = spacing.space4,
+                                top = listTopPadding + spacing.space1,
+                                bottom = contentBottomPadding
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(spacing.space3),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.space3),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            if (!isSelectionMode) {
+                                item(
+                                    key = "library_page_header",
+                                    span = { GridItemSpan(maxLineSpan) }
                                 ) {
-                                    GlassSecondaryButton(
-                                        onClick = { displayLimit += 60 },
-                                        accentBorderColor = modeNeon
+                                    scrollableTitleInList()
+                                }
+                            }
+                            itemsIndexed(visibleItems, key = { _, item -> item.id }) { idx, movie ->
+                                StaggeredFadeItem(index = idx) {
+                                    MediaGridCard(
+                                        item = movie,
+                                        compact = compact,
+                                        onClick = {
+                                            if (isSelectionMode) toggleSelection(movie.id) else onSelect(movie)
+                                        },
+                                        onToggleFavourite = { onToggleFavourite(movie) },
+                                        onEdit = { onEdit(movie) },
+                                        onLongClick = { toggleSelection(movie.id) },
+                                        isSelectionMode = isSelectionMode,
+                                        isSelected = movie.id in selectedIds,
+                                        highPriority = idx < 4,
+                                        screenTag = "library_${mode.storageKey}"
+                                    )
+                                }
+                            }
+                            if (filteredItems.size > visibleItems.size) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = spacing.space2),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Text("Load more (${filteredItems.size - visibleItems.size} more)")
+                                        GlassSecondaryButton(
+                                            onClick = { displayLimit += 60 },
+                                            accentBorderColor = modeNeon
+                                        ) {
+                                            Text("Load more (${filteredItems.size - visibleItems.size} more)")
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                } else {
-                    LazyColumn(
-                        state = seriesListState,
-                        contentPadding = PaddingValues(
-                            start = spacing.space4,
-                            end = spacing.space4,
-                            top = contentTopPadding + spacing.space1,
-                            bottom = contentBottomPadding
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(spacing.space4),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        itemsIndexed(visibleItems, key = { _, item -> item.id }) { idx, series ->
+                    } else {
+                        LazyColumn(
+                            state = seriesListState,
+                            contentPadding = PaddingValues(
+                                start = spacing.space4,
+                                end = spacing.space4,
+                                top = listTopPadding + spacing.space1,
+                                bottom = contentBottomPadding
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(spacing.space4),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            if (!isSelectionMode) {
+                                item(key = "library_page_header") {
+                                    scrollableTitleInList()
+                                }
+                            }
+                            itemsIndexed(visibleItems, key = { _, item -> item.id }) { idx, series ->
                             StaggeredFadeItem(index = idx) {
                                 SeriesProgressCard(
                                     item = series,
@@ -837,7 +906,6 @@ fun MediaLibraryScreen(
                     }
                 }
             }
-        }
 
         // 5. Floating "+" Button (56dp, accent color, bottom-right above bottom nav, hide on scroll down)
         val fabVisibleEffective = fabVisible && !isSelectionMode
@@ -898,6 +966,7 @@ fun MediaLibraryScreen(
                 )
             }
         }
+        }
     }
 
     if (showFilterSheet) {
@@ -925,7 +994,7 @@ fun MediaLibraryScreen(
     if (showBulkStatusDialog) {
         NeonGlassDialog(
             onDismissRequest = { showBulkStatusDialog = false },
-            title = "Change Status (${selectedItems.size} titles)",
+            title = "Change Status (${selectedItems.size} ${pluralizeTitles(selectedItems.size)})",
             accentColor = NeonCyan,
             confirmText = "Apply",
             onConfirm = {
@@ -953,7 +1022,7 @@ fun MediaLibraryScreen(
     if (showBulkDeleteConfirm) {
         NeonGlassDialog(
             onDismissRequest = { showBulkDeleteConfirm = false },
-            title = "Delete ${selectedItems.size} titles?",
+            title = "Delete ${selectedItems.size} ${pluralizeTitles(selectedItems.size)}?",
             accentColor = tokens.dangerAccent,
             confirmText = "Delete",
             confirmDangerous = true,
@@ -964,12 +1033,13 @@ fun MediaLibraryScreen(
             }
         ) {
             Text(
-                text = "These ${selectedItems.size} titles will be deleted from your library. You can immediately undo via the snackbar.",
+                text = "These ${selectedItems.size} ${pluralizeTitles(selectedItems.size)} will be deleted from your library. You can immediately undo via the snackbar.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = tokens.textSecondary
             )
         }
     }
+}
 }
 
 @Composable

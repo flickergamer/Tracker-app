@@ -86,6 +86,8 @@ import com.example.data.export.LibrarySerializer
 import com.example.data.model.MediaItem
 import com.example.data.model.QuoteItem
 import com.example.data.model.UserProfile
+import com.example.data.model.pluralizeQuotes
+import com.example.data.model.pluralizeTitles
 import com.example.data.tmdb.TmdbPreferences
 import com.example.ui.components.FloatingBottomBarClearance
 import com.example.ui.components.GlassSecondaryButton
@@ -93,7 +95,7 @@ import com.example.ui.components.NeonGlassCard
 import com.example.ui.components.NeonGlassDialog
 import com.example.ui.components.NeonGlassTextField
 import com.example.ui.components.NeonPrimaryButton
-import com.example.ui.components.ObserveScrollTopState
+import com.example.ui.components.ObserveScrollState
 import com.example.ui.components.ZenixToggleSwitch
 import com.example.ui.components.zenixFocusRing
 import com.example.ui.components.zenixHeading
@@ -136,7 +138,7 @@ fun SettingsScreen(
     onRestoreFromCloud: () -> Unit = {},
     topPadding: Dp = 0.dp,
     bottomPadding: Dp = FloatingBottomBarClearance,
-    onScrollAtTopChanged: (Boolean) -> Unit = {},
+    onScrollMetricsChanged: (Boolean, Boolean, Boolean) -> Unit = { _, _, _ -> },
     onModalOpenChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -176,7 +178,7 @@ fun SettingsScreen(
                 val json = LibrarySerializer.exportToJson(profile, mediaItems, quotes)
                 context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
             }.onSuccess {
-                onNotify("Exported JSON backup (${mediaItems.size} titles, ${quotes.size} quotes)")
+                onNotify("Exported JSON backup (${mediaItems.size} ${pluralizeTitles(mediaItems.size)}, ${quotes.size} ${pluralizeQuotes(quotes.size)})")
             }.onFailure {
                 onNotify("JSON export failed: ${it.localizedMessage}")
             }
@@ -191,7 +193,7 @@ fun SettingsScreen(
                 val csv = LibrarySerializer.exportToCsv(mediaItems)
                 context.contentResolver.openOutputStream(uri)?.use { it.write(csv.toByteArray(Charsets.UTF_8)) }
             }.onSuccess {
-                onNotify("Exported CSV (${mediaItems.size} titles)")
+                onNotify("Exported CSV (${mediaItems.size} ${pluralizeTitles(mediaItems.size)})")
             }.onFailure {
                 onNotify("CSV export failed: ${it.localizedMessage}")
             }
@@ -225,7 +227,7 @@ fun SettingsScreen(
     }
 
     val listState = rememberLazyListState()
-    ObserveScrollTopState(listState, onScrollAtTopChanged)
+    ObserveScrollState(listState, onScrollMetricsChanged)
 
     LazyColumn(
         state = listState,
@@ -618,7 +620,7 @@ fun SettingsScreen(
                 }
 
                 Text(
-                    text = "Export your entire ZENIX library (${mediaItems.size} titles, ${quotes.size} quotes) or restore from a JSON backup.",
+                    text = "Export your entire ZENIX library (${mediaItems.size} ${pluralizeTitles(mediaItems.size)}, ${quotes.size} ${pluralizeQuotes(quotes.size)}) or restore from a JSON backup.",
                     style = MaterialTheme.typography.bodySmall,
                     color = tokens.textSecondary
                 )
@@ -689,7 +691,7 @@ fun SettingsScreen(
                     )
                     Text(
                         text = buildString {
-                            append("${mediaItems.size} tracked titles · ${quotes.size} quotes")
+                            append("${mediaItems.size} tracked ${pluralizeTitles(mediaItems.size)} · ${quotes.size} ${pluralizeQuotes(quotes.size)}")
                             if (!userEmail.isNullOrBlank()) append(" · $userEmail")
                         },
                         style = MaterialTheme.typography.labelMedium,
@@ -710,7 +712,7 @@ fun SettingsScreen(
             onConfirm = { showClearConfirm1 = false; showClearConfirm2 = true }
         ) {
             Text(
-                text = "This will delete all ${mediaItems.size} tracked titles and ${quotes.size} quotes from your cloud vault. Consider exporting a JSON backup first.",
+                text = "This will delete all ${mediaItems.size} tracked ${pluralizeTitles(mediaItems.size)} and ${quotes.size} ${pluralizeQuotes(quotes.size)} from your cloud vault. Consider exporting a JSON backup first.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = tokens.textSecondary
             )

@@ -7,13 +7,13 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import android.view.View
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,6 +53,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
@@ -90,6 +92,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -162,15 +165,15 @@ import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.delay
 import kotlin.math.max
-import kotlin.math.roundToLong
 
-val FloatingBottomBarClearance: Dp = 112.dp
+val FloatingBottomBarClearance: Dp = 108.dp
 
 @Composable
 fun rememberFloatingBottomBarClearance(): Dp {
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    return 80.dp + navBarBottom + 16.dp
+    return 92.dp + navBarBottom + 16.dp
 }
 
 @Composable
@@ -317,8 +320,43 @@ fun Modifier.pressScale(
 }
 
 /**
- * Staggered list item reveal: GPU transform + opacity only, 50ms delay per index.
- * Instantly visible when Reduced Motion is active.
+ * Tracks which pages have already played their first-visit entry stagger in this app session.
+ */
+object ZenixSessionVisitTracker {
+    private val visitedPages = mutableSetOf<String>()
+
+    fun claimFirstVisit(pageKey: String): Boolean = visitedPages.add(pageKey)
+
+    fun reset() {
+        visitedPages.clear()
+    }
+}
+
+val LocalAnimateFirstVisit = compositionLocalOf { false }
+
+@Composable
+fun ProvideFirstVisitAnimation(
+    pageKey: String,
+    content: @Composable () -> Unit
+) {
+    var animateActive by remember(pageKey) {
+        mutableStateOf(ZenixSessionVisitTracker.claimFirstVisit(pageKey))
+    }
+    LaunchedEffect(pageKey) {
+        if (animateActive) {
+            delay(280L)
+            animateActive = false
+        }
+    }
+    CompositionLocalProvider(LocalAnimateFirstVisit provides animateActive) {
+        content()
+    }
+}
+
+/**
+ * Staggered list item reveal: opacity-only, 20ms delay per index for the first 8 items
+ * (total <= 240ms), running only on the first visit to a page per session.
+ * Space is always reserved; disabled when Reduced Motion is active.
  */
 @Composable
 fun StaggeredFadeItem(
@@ -327,39 +365,28 @@ fun StaggeredFadeItem(
     content: @Composable () -> Unit
 ) {
     val reducedMotion = LocalReducedMotion.current
-    var visible by remember { mutableStateOf(reducedMotion) }
-    val slideOffsetPx = with(LocalDensity.current) { 8.dp.toPx() }
+    val animateOnFirstVisit = LocalAnimateFirstVisit.current
+    val shouldAnimate = remember { animateOnFirstVisit && !reducedMotion && index in 0..7 }
+    val alpha = remember { Animatable(if (shouldAnimate) 0f else 1f) }
 
-    LaunchedEffect(reducedMotion) {
-        if (!reducedMotion) {
-            visible = true
+    LaunchedEffect(shouldAnimate) {
+        if (shouldAnimate && alpha.value < 1f) {
+            alpha.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = 100,
+                    delayMillis = index * 20,
+                    easing = FastOutSlowInEasing
+                )
+            )
+        } else if (alpha.value != 1f) {
+            alpha.snapTo(1f)
         }
     }
 
-    val delay = if (reducedMotion) 0 else (index.coerceIn(0, 8) * 50)
-    val alpha by animateFloatAsState(
-        targetValue = if (visible || reducedMotion) 1f else 0f,
-        animationSpec = if (reducedMotion) snap() else tween(
-            durationMillis = 220,
-            delayMillis = delay,
-            easing = FastOutSlowInEasing
-        ),
-        label = "stagger_alpha"
-    )
-    val translateY by animateFloatAsState(
-        targetValue = if (visible || reducedMotion) 0f else slideOffsetPx,
-        animationSpec = if (reducedMotion) snap() else tween(
-            durationMillis = 220,
-            delayMillis = delay,
-            easing = FastOutSlowInEasing
-        ),
-        label = "stagger_ty"
-    )
-
     Box(
         modifier = modifier.graphicsLayer {
-            this.alpha = alpha
-            this.translationY = translateY
+            this.alpha = alpha.value
         }
     ) {
         content()
@@ -367,40 +394,16 @@ fun StaggeredFadeItem(
 }
 
 /**
- * Count-up animation for integer stats on first load; instant when Reduced Motion is active.
+ * Immediate final integer display (no false count-up from zero on mount).
  */
 @Composable
-fun rememberAnimatedIntCount(target: Int): Int {
-    val reducedMotion = LocalReducedMotion.current
-    var started by remember { mutableStateOf(reducedMotion) }
-    LaunchedEffect(Unit) {
-        started = true
-    }
-    val value by animateIntAsState(
-        targetValue = if (started || reducedMotion) target else 0,
-        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 600, easing = FastOutSlowInEasing),
-        label = "count_up_int"
-    )
-    return if (reducedMotion) target else value
-}
+fun rememberAnimatedIntCount(target: Int): Int = target
 
 /**
- * Count-up animation for Long values (e.g. watch-time minutes) on first load.
+ * Immediate final Long display (no false count-up from zero on mount).
  */
 @Composable
-fun rememberAnimatedLongCount(target: Long): Long {
-    val reducedMotion = LocalReducedMotion.current
-    var started by remember { mutableStateOf(reducedMotion) }
-    LaunchedEffect(Unit) {
-        started = true
-    }
-    val progress by animateFloatAsState(
-        targetValue = if (started || reducedMotion) 1f else 0f,
-        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 600, easing = FastOutSlowInEasing),
-        label = "count_up_long"
-    )
-    return if (reducedMotion) target else (target.toDouble() * progress.toDouble()).roundToLong()
-}
+fun rememberAnimatedLongCount(target: Long): Long = target
 
 /**
  * Global themed backdrop
@@ -483,19 +486,11 @@ fun AfterglowTopBar(
     showUpdateBadge: Boolean,
     settingsButtonFocusRequester: FocusRequester,
     isScrolled: Boolean = false,
-    hazeState: HazeState? = null,
+    @Suppress("UNUSED_PARAMETER") hazeState: HazeState? = null,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalZenixTokens.current
     val spacing = LocalZenixSpacing.current
-    val reducedMotion = LocalReducedMotion.current
-
-    val scrolledAlpha by animateFloatAsState(
-        targetValue = if (isScrolled) 1f else 0f,
-        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 160),
-        label = "topbar_scrolled_alpha"
-    )
-    val canBlur = tokens.useBlur && hazeState != null && rememberSafeBlurEnabled()
 
     val pillShape = RoundedCornerShape(20.dp)
     val capsuleBg = when (tokens.mode) {
@@ -509,27 +504,10 @@ fun AfterglowTopBar(
         AppThemeMode.AMOLED_BLACK -> AmoledOutline
     }
 
-    val backdropModifier = when {
-        scrolledAlpha <= 0.01f -> Modifier
-        canBlur && hazeState != null -> {
-            runCatching {
-                Modifier
-                    .hazeEffect(
-                        state = hazeState,
-                        style = HazeStyle(
-                            backgroundColor = tokens.background,
-                            blurRadius = 18.dp,
-                            tint = HazeTint(tokens.background.copy(alpha = 0.72f * scrolledAlpha)),
-                            noiseFactor = 0f,
-                            fallbackTint = HazeTint(tokens.background.copy(alpha = 0.88f * scrolledAlpha))
-                        )
-                    )
-                    .background(tokens.background.copy(alpha = 0.56f * scrolledAlpha))
-            }.getOrElse {
-                Modifier.background(tokens.background.copy(alpha = 0.90f * scrolledAlpha))
-            }
-        }
-        else -> Modifier.background(tokens.background.copy(alpha = 0.92f * scrolledAlpha))
+    val backdropModifier = if (isScrolled) {
+        Modifier.background(tokens.background)
+    } else {
+        Modifier
     }
 
     Box(
@@ -540,7 +518,7 @@ fun AfterglowTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
+                .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
                 .padding(horizontal = spacing.space4, vertical = spacing.space3),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -613,10 +591,10 @@ fun AfterglowTopBar(
             }
         }
 
-        if (scrolledAlpha > 0.01f) {
+        if (isScrolled) {
             HorizontalDivider(
                 thickness = 0.5.dp,
-                color = tokens.outlineSubtle.copy(alpha = scrolledAlpha),
+                color = tokens.outlineSubtle,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
@@ -1698,14 +1676,27 @@ fun LiquidGlassBottomBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    0.0f to Color.Transparent,
-                    0.32f to tokens.background.copy(alpha = 0.72f),
-                    0.75f to tokens.background.copy(alpha = 0.94f),
-                    1.0f to tokens.background
+            .drawBehind {
+                val fadeHeightPx = 32.dp.toPx().coerceAtMost(size.height)
+                val edgeColor = tokens.background.copy(alpha = 0.60f)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        1.0f to edgeColor,
+                        startY = 0f,
+                        endY = fadeHeightPx
+                    ),
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, fadeHeightPx)
                 )
-            )
+                if (size.height > fadeHeightPx) {
+                    drawRect(
+                        color = edgeColor,
+                        topLeft = Offset(0f, fadeHeightPx),
+                        size = Size(size.width, size.height - fadeHeightPx)
+                    )
+                }
+            }
             .navigationBarsPadding()
             .padding(start = spacing.space4, end = spacing.space4, top = spacing.space3, bottom = spacing.space2)
     ) {
@@ -1857,16 +1848,9 @@ fun NeonProgressBar(
     val tokens = LocalZenixTokens.current
     val reducedMotion = LocalReducedMotion.current
     val clamped = progress.coerceIn(0f, 1f)
-    var hasLoaded by remember { mutableStateOf(reducedMotion) }
-
-    LaunchedEffect(Unit) {
-        hasLoaded = true
-    }
-
-    val targetFraction = if (hasLoaded || reducedMotion) clamped else 0f
     val animated by animateFloatAsState(
-        targetValue = targetFraction,
-        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 600, easing = FastOutSlowInEasing),
+        targetValue = clamped,
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 400, easing = FastOutSlowInEasing),
         label = "neon_progress"
     )
     val shape = RoundedCornerShape(50)

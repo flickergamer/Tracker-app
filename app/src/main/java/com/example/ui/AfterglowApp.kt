@@ -2,10 +2,10 @@ package com.example.ui
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -14,8 +14,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,6 +29,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,6 +38,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsTopHeight
@@ -114,6 +114,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -128,6 +129,7 @@ import com.example.data.firebase.AfterglowRepository
 import com.example.data.firebase.CloudBackupStore
 import com.example.data.model.MediaCategory
 import com.example.data.model.MediaItem
+import com.example.data.model.MediaStatsSelector
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.tmdb.ZenixPerfLogger
@@ -295,7 +297,6 @@ private fun AuthenticatedAfterglowShell(
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()
     val mediaItemsState by viewModel.mediaItemsState.collectAsStateWithLifecycle()
     val quotesState by viewModel.quotesState.collectAsStateWithLifecycle()
-    val stats by viewModel.dashboardStats.collectAsStateWithLifecycle()
     val achievements by viewModel.achievements.collectAsStateWithLifecycle()
     val cloudSyncState by viewModel.cloudSyncUiState.collectAsStateWithLifecycle()
     val isInitialCloudSyncing by viewModel.isInitialCloudSyncing.collectAsStateWithLifecycle()
@@ -306,6 +307,7 @@ private fun AuthenticatedAfterglowShell(
         displayName = defaultDisplayName?.takeIf { it.isNotBlank() } ?: "Cinephile"
     )
     val allItems = (mediaItemsState as? UiState.Success)?.data ?: emptyList()
+    val stats = remember(allItems) { MediaStatsSelector.computeDashboardStats(allItems) }
     val quotes = (quotesState as? UiState.Success)?.data ?: emptyList()
 
     var currentSection by remember { mutableStateOf(AfterglowSection.DASHBOARD) }
@@ -432,11 +434,10 @@ private fun AuthenticatedAfterglowShell(
         val reducedMotion = LocalReducedMotion.current
         val isOnline = rememberIsOnline()
         val density = LocalDensity.current
-        val slideOffsetPx = with(density) { 8.dp.roundToPx() }
         val mobileBottomClearance = rememberFloatingBottomBarClearance()
         var topBarHeightPx by remember { mutableIntStateOf(0) }
         var topBannerHeightPx by remember { mutableIntStateOf(0) }
-        val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val statusBarTopDp = WindowInsets.statusBars.union(WindowInsets.displayCutout).asPaddingValues().calculateTopPadding()
         val headerTotalHeightDp = if (topBarHeightPx > 0) {
             with(density) { topBarHeightPx.toDp() }
         } else {
@@ -534,289 +535,303 @@ private fun AuthenticatedAfterglowShell(
                             }
                             else -> {
                                 val renderKey = Triple(currentSection, showAppearanceScreen, showGlobalSearch)
-                                AnimatedContent(
-                                    targetState = renderKey,
-                                    transitionSpec = {
-                                        if (reducedMotion) {
-                                            EnterTransition.None togetherWith ExitTransition.None
-                                        } else {
-                                            (fadeIn(tween(250)) + slideInVertically(tween(250)) { slideOffsetPx }) togetherWith
-                                                fadeOut(tween(200))
+                                val pageAlpha = remember(renderKey) { Animatable(if (reducedMotion) 1f else 0f) }
+                                LaunchedEffect(renderKey, reducedMotion) {
+                                    if (reducedMotion) {
+                                        pageAlpha.snapTo(1f)
+                                    } else {
+                                        pageAlpha.snapTo(0f)
+                                        pageAlpha.animateTo(
+                                            targetValue = 1f,
+                                            animationSpec = tween(durationMillis = 150, easing = ZenixEaseOut)
+                                        )
+                                    }
+                                }
+                                key(renderKey) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer { alpha = pageAlpha.value }
+                                    ) {
+                                        val (section, isAppearance, isSearch) = renderKey
+                                        when {
+                                            isSearch -> GlobalSearchScreen(
+                                                allItems = allItems,
+                                                onBack = { showGlobalSearch = false },
+                                                onSelectItem = openMediaDetail,
+                                                initialCategory = globalSearchInitialCategory,
+                                                initialWatchlistOnly = globalSearchInitialWatchlistOnly,
+                                                topPadding = effectiveTopPadding,
+                                                headerContentHeightPx = headerContentHeightPx,
+                                                headerCollapseProgress = collapseProgress,
+                                                isPageScrolled = hideOnScroll.isScrolled,
+                                                bottomPadding = mobileBottomClearance,
+                                                onScrollMetricsChanged = hideOnScroll::reportScrollMetrics,
+                                                onSearchFocusChanged = { searchFieldFocused = it }
+                                            )
+
+                                            section == AfterglowSection.SETTINGS && isAppearance -> AppearanceScreen(
+                                                currentTheme = themeMode,
+                                                currentAccent = accentColor,
+                                                onApplyAppearance = { newMode, newAccent ->
+                                                    scope.launch {
+                                                        ThemePreferences.saveAppearance(context, newMode, newAccent)
+                                                        snackbarHostState.showSnackbar(
+                                                            "Applied ${newMode.displayName} · ${newAccent.label}"
+                                                        )
+                                                    }
+                                                },
+                                                onBack = { showAppearanceScreen = false },
+                                                topPadding = effectiveTopPadding,
+                                                bottomPadding = mobileBottomClearance,
+                                                onScrollMetricsChanged = hideOnScroll::reportScrollMetrics
+                                            )
+
+                                            section == AfterglowSection.DASHBOARD -> DashboardScreen(
+                                                profile = profile,
+                                                stats = stats,
+                                                onOpenAddPicker = { openAddPicker(null, false) },
+                                                onSelectItem = openMediaDetail,
+                                                onStepEpisode = viewModel::stepEpisode,
+                                                onToggleFavourite = viewModel::toggleFavourite,
+                                                onOpenWatchlist = { navigateToSection(AfterglowSection.WATCHLIST) },
+                                                onOpenSmartHub = { tab ->
+                                                    smartHubTab = tab
+                                                    navigateToSection(AfterglowSection.SMART_HUB)
+                                                },
+                                                onOpenStatistics = { navigateToSection(AfterglowSection.STATISTICS) },
+                                                onOpenRankings = { navigateToSection(AfterglowSection.RANKINGS) },
+                                                topPadding = effectiveTopPadding,
+                                                bottomPadding = mobileBottomClearance,
+                                                onScrollMetricsChanged = hideOnScroll::reportScrollMetrics
+                                            )
+
+                                            section == AfterglowSection.MOVIES -> MediaLibraryScreen(
+                                                mode = LibraryMode.MOVIES,
+                                                allItems = allItems,
+                                                compact = profile.compactMode,
+                                                onAdd = { cat -> openAddPicker(cat, false) },
+                                                onSelect = openMediaDetail,
+                                                onEdit = {
+                                                    editorItem = it
+                                                    showEditor = true
+                                                },
+                                                onDelete = viewModel::deleteMediaItem,
+                                                onStepEpisode = viewModel::stepEpisode,
+                                                onToggleFavourite = viewModel::toggleFavourite,
+                                                onBulkUpdateStatus = viewModel::bulkUpdateStatus,
+                                                onBulkAddToWatchlist = viewModel::bulkAddToWatchlist,
+                                                onBulkDelete = viewModel::bulkDeleteMediaItems,
+                                                topPadding = effectiveTopPadding,
+                                                headerContentHeightPx = headerContentHeightPx,
+                                                headerCollapseProgress = collapseProgress,
+                                                isPageScrolled = hideOnScroll.isScrolled,
+                                                bottomPadding = mobileBottomClearance,
+                                                onScrollMetricsChanged = hideOnScroll::reportScrollMetrics,
+                                                onContentHeightChanged = hideOnScroll::resetForContentChange,
+                                                onModalOpenChanged = { screenModalOpen = it }
+                                            )
+
+                                            section == AfterglowSection.WEB_SERIES -> MediaLibraryScreen(
+                                                mode = LibraryMode.WEB_SERIES,
+                                                allItems = allItems,
+                                                compact = profile.compactMode,
+                                                onAdd = { cat -> openAddPicker(cat, false) },
+                                                onSelect = openMediaDetail,
+                                                onEdit = {
+                                                    editorItem = it
+                                                    showEditor = true
+                                                },
+                                                onDelete = viewModel::deleteMediaItem,
+                                                onStepEpisode = viewModel::stepEpisode,
+                                                onToggleFavourite = viewModel::toggleFavourite,
+                                                onBulkUpdateStatus = viewModel::bulkUpdateStatus,
+                                                onBulkAddToWatchlist = viewModel::bulkAddToWatchlist,
+                                                onBulkDelete = viewModel::bulkDeleteMediaItems,
+                                                topPadding = effectiveTopPadding,
+                                                headerContentHeightPx = headerContentHeightPx,
+                                                headerCollapseProgress = collapseProgress,
+                                                isPageScrolled = hideOnScroll.isScrolled,
+                                                bottomPadding = mobileBottomClearance,
+                                                onScrollMetricsChanged = hideOnScroll::reportScrollMetrics,
+                                                onContentHeightChanged = hideOnScroll::resetForContentChange,
+                                                onModalOpenChanged = { screenModalOpen = it }
+                                            )
+
+                                            section == AfterglowSection.ANIME -> MediaLibraryScreen(
+                                                mode = LibraryMode.ANIME,
+                                                allItems = allItems,
+                                                compact = profile.compactMode,
+                                                onAdd = { cat -> openAddPicker(cat, false) },
+                                                onSelect = openMediaDetail,
+                                                onEdit = {
+                                                    editorItem = it
+                                                    showEditor = true
+                                                },
+                                                onDelete = viewModel::deleteMediaItem,
+                                                onStepEpisode = viewModel::stepEpisode,
+                                                onToggleFavourite = viewModel::toggleFavourite,
+                                                onBulkUpdateStatus = viewModel::bulkUpdateStatus,
+                                                onBulkAddToWatchlist = viewModel::bulkAddToWatchlist,
+                                                onBulkDelete = viewModel::bulkDeleteMediaItems,
+                                                topPadding = effectiveTopPadding,
+                                                headerContentHeightPx = headerContentHeightPx,
+                                                headerCollapseProgress = collapseProgress,
+                                                isPageScrolled = hideOnScroll.isScrolled,
+                                                bottomPadding = mobileBottomClearance,
+                                                onScrollMetricsChanged = hideOnScroll::reportScrollMetrics,
+                                                onContentHeightChanged = hideOnScroll::resetForContentChange,
+                                                onModalOpenChanged = { screenModalOpen = it }
+                                            )
+
+                                            section == AfterglowSection.K_DRAMA -> MediaLibraryScreen(
+                                                mode = LibraryMode.K_DRAMA,
+                                                allItems = allItems,
+                                                compact = profile.compactMode,
+                                                onAdd = { cat -> openAddPicker(cat, false) },
+                                                onSelect = openMediaDetail,
+                                                onEdit = {
+                                                    editorItem = it
+                                                    showEditor = true
+                                                },
+                                                onDelete = viewModel::deleteMediaItem,
+                                                onStepEpisode = viewModel::stepEpisode,
+                                                onToggleFavourite = viewModel::toggleFavourite,
+                                                onBulkUpdateStatus = viewModel::bulkUpdateStatus,
+                                                onBulkAddToWatchlist = viewModel::bulkAddToWatchlist,
+                                                onBulkDelete = viewModel::bulkDeleteMediaItems,
+                                                topPadding = effectiveTopPadding,
+                                                headerContentHeightPx = headerContentHeightPx,
+                                                headerCollapseProgress = collapseProgress,
+                                                isPageScrolled = hideOnScroll.isScrolled,
+                                                bottomPadding = mobileBottomClearance,
+                                                onScrollMetricsChanged = hideOnScroll::reportScrollMetrics,
+                                                onContentHeightChanged = hideOnScroll::resetForContentChange,
+                                                onModalOpenChanged = { screenModalOpen = it }
+                                            )
+
+                                            section == AfterglowSection.WATCHLIST -> WatchlistScreen(
+                                                allItems = allItems,
+                                                onAddWatchlistItem = { openAddPicker(MediaCategory.MOVIE, true) },
+                                                onSelectItem = openMediaDetail,
+                                                onMoveToLibrary = viewModel::moveWatchlistToLibrary,
+                                                onDeleteItem = viewModel::deleteMediaItem,
+                                                onBack = { navigateToSection(AfterglowSection.DASHBOARD) },
+                                                onTryRandomPicker = {
+                                                    smartHubTab = 0
+                                                    navigateToSection(AfterglowSection.SMART_HUB)
+                                                },
+                                                topPadding = effectiveTopPadding,
+                                                headerContentHeightPx = headerContentHeightPx,
+                                                headerCollapseProgress = collapseProgress,
+                                                isPageScrolled = hideOnScroll.isScrolled,
+                                                bottomPadding = mobileBottomClearance,
+                                                onScrollMetricsChanged = hideOnScroll::reportScrollMetrics,
+                                                onContentHeightChanged = hideOnScroll::resetForContentChange,
+                                                onModalOpenChanged = { screenModalOpen = it }
+                                            )
+
+                                            section == AfterglowSection.RANKINGS -> RankingsScreen(
+                                                allItems = allItems,
+                                                onSelectItem = openMediaDetail,
+                                                onUpdateManualRank = viewModel::updateManualRank,
+                                                onToggleFavourite = viewModel::toggleFavourite,
+                                                onToggleAllTime = viewModel::toggleAllTimeFavourite,
+                                                onOpenLibrary = { navigateToSection(AfterglowSection.MOVIES) },
+                                                topPadding = effectiveTopPadding,
+                                                headerContentHeightPx = headerContentHeightPx,
+                                                headerCollapseProgress = collapseProgress,
+                                                isPageScrolled = hideOnScroll.isScrolled,
+                                                bottomPadding = mobileBottomClearance,
+                                                onScrollMetricsChanged = hideOnScroll::reportScrollMetrics,
+                                                onContentHeightChanged = hideOnScroll::resetForContentChange
+                                            )
+
+                                            section == AfterglowSection.STATISTICS -> StatisticsScreen(
+                                                stats = stats,
+                                                profile = profile,
+                                                allItems = allItems,
+                                                onSelectItem = openMediaDetail,
+                                                onAddTitle = { openAddPicker(null, false) },
+                                                onOpenYearInReview = { showYearInReview = true },
+                                                topPadding = effectiveTopPadding,
+                                                bottomPadding = mobileBottomClearance,
+                                                onScrollMetricsChanged = hideOnScroll::reportScrollMetrics
+                                            )
+
+                                            section == AfterglowSection.SMART_HUB -> SmartHubScreen(
+                                                initialTab = smartHubTab,
+                                                allItems = allItems,
+                                                quotes = quotes,
+                                                achievements = achievements,
+                                                stats = stats,
+                                                profile = profile,
+                                                onSelectItem = openMediaDetail,
+                                                onResumeDropped = viewModel::resumeDroppedItem,
+                                                onIncrementRewatch = viewModel::incrementRewatch,
+                                                onSaveQuote = viewModel::saveQuote,
+                                                onDeleteQuote = viewModel::deleteQuote,
+                                                topPadding = effectiveTopPadding,
+                                                headerContentHeightPx = headerContentHeightPx,
+                                                headerCollapseProgress = collapseProgress,
+                                                isPageScrolled = hideOnScroll.isScrolled,
+                                                bottomPadding = mobileBottomClearance,
+                                                onScrollMetricsChanged = hideOnScroll::reportScrollMetrics,
+                                                onModalOpenChanged = { screenModalOpen = it }
+                                            )
+
+                                            section == AfterglowSection.UPDATES -> UpdatesScreen(
+                                                notifyUpdates = notifyUpdates,
+                                                onToggleNotify = { enabled ->
+                                                    scope.launch {
+                                                        ThemePreferences.saveNotifyUpdates(context, enabled)
+                                                    }
+                                                },
+                                                onBack = { navigateToSection(AfterglowSection.DASHBOARD) },
+                                                onNotify = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                                                lastSeenVersion = lastSeenVersion,
+                                                onMarkUpdatesSeen = { version ->
+                                                    scope.launch {
+                                                        ThemePreferences.saveLastSeenVersion(context, version)
+                                                    }
+                                                },
+                                                onUpdateApplied = { version ->
+                                                    scope.launch {
+                                                        ThemePreferences.saveLastSeenVersion(context, version)
+                                                        ThemePreferences.saveLastLaunchedVersion(context, version)
+                                                    }
+                                                },
+                                                topPadding = effectiveTopPadding,
+                                                bottomPadding = mobileBottomClearance,
+                                                onScrollMetricsChanged = hideOnScroll::reportScrollMetrics
+                                            )
+
+                                            section == AfterglowSection.SETTINGS -> SettingsScreen(
+                                                userEmail = userEmail,
+                                                profile = profile,
+                                                currentTheme = themeMode,
+                                                currentAccent = accentColor,
+                                                onOpenAppearance = { showAppearanceScreen = true },
+                                                onOpenUpdates = { navigateToSection(AfterglowSection.UPDATES) },
+                                                mediaItems = allItems,
+                                                quotes = quotes,
+                                                onUpdateProfile = viewModel::updateProfile,
+                                                onImportBackup = viewModel::importBackup,
+                                                onClearAllData = viewModel::clearAllData,
+                                                onNotify = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                                                cloudSyncState = cloudSyncState,
+                                                isOnline = isOnline,
+                                                onSyncNow = { viewModel.requestCloudSync(isOnline) },
+                                                onConfirmFirstSync = viewModel::confirmFirstSyncMerge,
+                                                onCancelFirstSync = viewModel::cancelFirstSyncMerge,
+                                                onRestoreFromCloud = { viewModel.restoreFromCloud(isOnline) },
+                                                showUpdateBadge = showUpdateBadge,
+                                                topPadding = effectiveTopPadding,
+                                                bottomPadding = mobileBottomClearance,
+                                                onScrollMetricsChanged = hideOnScroll::reportScrollMetrics,
+                                                onModalOpenChanged = { screenModalOpen = it }
+                                            )
                                         }
-                                    },
-                                    label = "section_transition"
-                                ) { (section, isAppearance, isSearch) ->
-                                    when {
-                                        isSearch -> GlobalSearchScreen(
-                                            allItems = allItems,
-                                            onBack = { showGlobalSearch = false },
-                                            onSelectItem = openMediaDetail,
-                                            initialCategory = globalSearchInitialCategory,
-                                            initialWatchlistOnly = globalSearchInitialWatchlistOnly,
-                                            topPadding = effectiveTopPadding,
-                                            headerContentHeightPx = headerContentHeightPx,
-                                            headerCollapseProgress = collapseProgress,
-                                            isPageScrolled = hideOnScroll.isScrolled,
-                                            bottomPadding = mobileBottomClearance,
-                                            onScrollAtTopChanged = hideOnScroll::reportAtTop,
-                                            onSearchFocusChanged = { searchFieldFocused = it }
-                                        )
-
-                                        section == AfterglowSection.SETTINGS && isAppearance -> AppearanceScreen(
-                                            currentTheme = themeMode,
-                                            currentAccent = accentColor,
-                                            onApplyAppearance = { newMode, newAccent ->
-                                                scope.launch {
-                                                    ThemePreferences.saveAppearance(context, newMode, newAccent)
-                                                    snackbarHostState.showSnackbar(
-                                                        "Applied ${newMode.displayName} · ${newAccent.label}"
-                                                    )
-                                                }
-                                            },
-                                            onBack = { showAppearanceScreen = false },
-                                            topPadding = effectiveTopPadding,
-                                            bottomPadding = mobileBottomClearance,
-                                            onScrollAtTopChanged = hideOnScroll::reportAtTop
-                                        )
-
-                                        section == AfterglowSection.DASHBOARD -> DashboardScreen(
-                                            profile = profile,
-                                            stats = stats,
-                                            onOpenAddPicker = { openAddPicker(null, false) },
-                                            onSelectItem = openMediaDetail,
-                                            onStepEpisode = viewModel::stepEpisode,
-                                            onToggleFavourite = viewModel::toggleFavourite,
-                                            onOpenWatchlist = { navigateToSection(AfterglowSection.WATCHLIST) },
-                                            onOpenSmartHub = { tab ->
-                                                smartHubTab = tab
-                                                navigateToSection(AfterglowSection.SMART_HUB)
-                                            },
-                                            onOpenStatistics = { navigateToSection(AfterglowSection.STATISTICS) },
-                                            onOpenRankings = { navigateToSection(AfterglowSection.RANKINGS) },
-                                            topPadding = effectiveTopPadding,
-                                            bottomPadding = mobileBottomClearance,
-                                            onScrollAtTopChanged = hideOnScroll::reportAtTop
-                                        )
-
-                                        section == AfterglowSection.MOVIES -> MediaLibraryScreen(
-                                            mode = LibraryMode.MOVIES,
-                                            allItems = allItems,
-                                            compact = profile.compactMode,
-                                            onAdd = { cat -> openAddPicker(cat, false) },
-                                            onSelect = openMediaDetail,
-                                            onEdit = {
-                                                editorItem = it
-                                                showEditor = true
-                                            },
-                                            onDelete = viewModel::deleteMediaItem,
-                                            onStepEpisode = viewModel::stepEpisode,
-                                            onToggleFavourite = viewModel::toggleFavourite,
-                                            onBulkUpdateStatus = viewModel::bulkUpdateStatus,
-                                            onBulkAddToWatchlist = viewModel::bulkAddToWatchlist,
-                                            onBulkDelete = viewModel::bulkDeleteMediaItems,
-                                            topPadding = effectiveTopPadding,
-                                            headerContentHeightPx = headerContentHeightPx,
-                                            headerCollapseProgress = collapseProgress,
-                                            isPageScrolled = hideOnScroll.isScrolled,
-                                            bottomPadding = mobileBottomClearance,
-                                            onScrollAtTopChanged = hideOnScroll::reportAtTop,
-                                            onModalOpenChanged = { screenModalOpen = it }
-                                        )
-
-                                        section == AfterglowSection.WEB_SERIES -> MediaLibraryScreen(
-                                            mode = LibraryMode.WEB_SERIES,
-                                            allItems = allItems,
-                                            compact = profile.compactMode,
-                                            onAdd = { cat -> openAddPicker(cat, false) },
-                                            onSelect = openMediaDetail,
-                                            onEdit = {
-                                                editorItem = it
-                                                showEditor = true
-                                            },
-                                            onDelete = viewModel::deleteMediaItem,
-                                            onStepEpisode = viewModel::stepEpisode,
-                                            onToggleFavourite = viewModel::toggleFavourite,
-                                            onBulkUpdateStatus = viewModel::bulkUpdateStatus,
-                                            onBulkAddToWatchlist = viewModel::bulkAddToWatchlist,
-                                            onBulkDelete = viewModel::bulkDeleteMediaItems,
-                                            topPadding = effectiveTopPadding,
-                                            headerContentHeightPx = headerContentHeightPx,
-                                            headerCollapseProgress = collapseProgress,
-                                            isPageScrolled = hideOnScroll.isScrolled,
-                                            bottomPadding = mobileBottomClearance,
-                                            onScrollAtTopChanged = hideOnScroll::reportAtTop,
-                                            onModalOpenChanged = { screenModalOpen = it }
-                                        )
-
-                                        section == AfterglowSection.ANIME -> MediaLibraryScreen(
-                                            mode = LibraryMode.ANIME,
-                                            allItems = allItems,
-                                            compact = profile.compactMode,
-                                            onAdd = { cat -> openAddPicker(cat, false) },
-                                            onSelect = openMediaDetail,
-                                            onEdit = {
-                                                editorItem = it
-                                                showEditor = true
-                                            },
-                                            onDelete = viewModel::deleteMediaItem,
-                                            onStepEpisode = viewModel::stepEpisode,
-                                            onToggleFavourite = viewModel::toggleFavourite,
-                                            onBulkUpdateStatus = viewModel::bulkUpdateStatus,
-                                            onBulkAddToWatchlist = viewModel::bulkAddToWatchlist,
-                                            onBulkDelete = viewModel::bulkDeleteMediaItems,
-                                            topPadding = effectiveTopPadding,
-                                            headerContentHeightPx = headerContentHeightPx,
-                                            headerCollapseProgress = collapseProgress,
-                                            isPageScrolled = hideOnScroll.isScrolled,
-                                            bottomPadding = mobileBottomClearance,
-                                            onScrollAtTopChanged = hideOnScroll::reportAtTop,
-                                            onModalOpenChanged = { screenModalOpen = it }
-                                        )
-
-                                        section == AfterglowSection.K_DRAMA -> MediaLibraryScreen(
-                                            mode = LibraryMode.K_DRAMA,
-                                            allItems = allItems,
-                                            compact = profile.compactMode,
-                                            onAdd = { cat -> openAddPicker(cat, false) },
-                                            onSelect = openMediaDetail,
-                                            onEdit = {
-                                                editorItem = it
-                                                showEditor = true
-                                            },
-                                            onDelete = viewModel::deleteMediaItem,
-                                            onStepEpisode = viewModel::stepEpisode,
-                                            onToggleFavourite = viewModel::toggleFavourite,
-                                            onBulkUpdateStatus = viewModel::bulkUpdateStatus,
-                                            onBulkAddToWatchlist = viewModel::bulkAddToWatchlist,
-                                            onBulkDelete = viewModel::bulkDeleteMediaItems,
-                                            topPadding = effectiveTopPadding,
-                                            headerContentHeightPx = headerContentHeightPx,
-                                            headerCollapseProgress = collapseProgress,
-                                            isPageScrolled = hideOnScroll.isScrolled,
-                                            bottomPadding = mobileBottomClearance,
-                                            onScrollAtTopChanged = hideOnScroll::reportAtTop,
-                                            onModalOpenChanged = { screenModalOpen = it }
-                                        )
-
-                                        section == AfterglowSection.WATCHLIST -> WatchlistScreen(
-                                            allItems = allItems,
-                                            onAddWatchlistItem = { openAddPicker(MediaCategory.MOVIE, true) },
-                                            onSelectItem = openMediaDetail,
-                                            onMoveToLibrary = viewModel::moveWatchlistToLibrary,
-                                            onDeleteItem = viewModel::deleteMediaItem,
-                                            onBack = { navigateToSection(AfterglowSection.DASHBOARD) },
-                                            onTryRandomPicker = {
-                                                smartHubTab = 0
-                                                navigateToSection(AfterglowSection.SMART_HUB)
-                                            },
-                                            topPadding = effectiveTopPadding,
-                                            headerContentHeightPx = headerContentHeightPx,
-                                            headerCollapseProgress = collapseProgress,
-                                            isPageScrolled = hideOnScroll.isScrolled,
-                                            bottomPadding = mobileBottomClearance,
-                                            onScrollAtTopChanged = hideOnScroll::reportAtTop,
-                                            onModalOpenChanged = { screenModalOpen = it }
-                                        )
-
-                                        section == AfterglowSection.RANKINGS -> RankingsScreen(
-                                            allItems = allItems,
-                                            onSelectItem = openMediaDetail,
-                                            onUpdateManualRank = viewModel::updateManualRank,
-                                            onToggleFavourite = viewModel::toggleFavourite,
-                                            onToggleAllTime = viewModel::toggleAllTimeFavourite,
-                                            onOpenLibrary = { navigateToSection(AfterglowSection.MOVIES) },
-                                            topPadding = effectiveTopPadding,
-                                            headerContentHeightPx = headerContentHeightPx,
-                                            headerCollapseProgress = collapseProgress,
-                                            isPageScrolled = hideOnScroll.isScrolled,
-                                            bottomPadding = mobileBottomClearance,
-                                            onScrollAtTopChanged = hideOnScroll::reportAtTop
-                                        )
-
-                                        section == AfterglowSection.STATISTICS -> StatisticsScreen(
-                                            stats = stats,
-                                            profile = profile,
-                                            allItems = allItems,
-                                            onSelectItem = openMediaDetail,
-                                            onAddTitle = { openAddPicker(null, false) },
-                                            onOpenYearInReview = { showYearInReview = true },
-                                            topPadding = effectiveTopPadding,
-                                            bottomPadding = mobileBottomClearance,
-                                            onScrollAtTopChanged = hideOnScroll::reportAtTop
-                                        )
-
-                                        section == AfterglowSection.SMART_HUB -> SmartHubScreen(
-                                            initialTab = smartHubTab,
-                                            allItems = allItems,
-                                            quotes = quotes,
-                                            achievements = achievements,
-                                            stats = stats,
-                                            profile = profile,
-                                            onSelectItem = openMediaDetail,
-                                            onResumeDropped = viewModel::resumeDroppedItem,
-                                            onIncrementRewatch = viewModel::incrementRewatch,
-                                            onSaveQuote = viewModel::saveQuote,
-                                            onDeleteQuote = viewModel::deleteQuote,
-                                            topPadding = effectiveTopPadding,
-                                            headerContentHeightPx = headerContentHeightPx,
-                                            headerCollapseProgress = collapseProgress,
-                                            isPageScrolled = hideOnScroll.isScrolled,
-                                            bottomPadding = mobileBottomClearance,
-                                            onScrollAtTopChanged = hideOnScroll::reportAtTop,
-                                            onModalOpenChanged = { screenModalOpen = it }
-                                        )
-
-                                        section == AfterglowSection.UPDATES -> UpdatesScreen(
-                                            notifyUpdates = notifyUpdates,
-                                            onToggleNotify = { enabled ->
-                                                scope.launch {
-                                                    ThemePreferences.saveNotifyUpdates(context, enabled)
-                                                }
-                                            },
-                                            onBack = { navigateToSection(AfterglowSection.DASHBOARD) },
-                                            onNotify = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
-                                            lastSeenVersion = lastSeenVersion,
-                                            onMarkUpdatesSeen = { version ->
-                                                scope.launch {
-                                                    ThemePreferences.saveLastSeenVersion(context, version)
-                                                }
-                                            },
-                                            onUpdateApplied = { version ->
-                                                scope.launch {
-                                                    ThemePreferences.saveLastSeenVersion(context, version)
-                                                    ThemePreferences.saveLastLaunchedVersion(context, version)
-                                                }
-                                            },
-                                            topPadding = effectiveTopPadding,
-                                            bottomPadding = mobileBottomClearance,
-                                            onScrollAtTopChanged = hideOnScroll::reportAtTop
-                                        )
-
-                                        section == AfterglowSection.SETTINGS -> SettingsScreen(
-                                            userEmail = userEmail,
-                                            profile = profile,
-                                            currentTheme = themeMode,
-                                            currentAccent = accentColor,
-                                            onOpenAppearance = { showAppearanceScreen = true },
-                                            onOpenUpdates = { navigateToSection(AfterglowSection.UPDATES) },
-                                            mediaItems = allItems,
-                                            quotes = quotes,
-                                            onUpdateProfile = viewModel::updateProfile,
-                                            onImportBackup = viewModel::importBackup,
-                                            onClearAllData = viewModel::clearAllData,
-                                            onNotify = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
-                                            cloudSyncState = cloudSyncState,
-                                            isOnline = isOnline,
-                                            onSyncNow = { viewModel.requestCloudSync(isOnline) },
-                                            onConfirmFirstSync = viewModel::confirmFirstSyncMerge,
-                                            onCancelFirstSync = viewModel::cancelFirstSyncMerge,
-                                            onRestoreFromCloud = { viewModel.restoreFromCloud(isOnline) },
-                                            showUpdateBadge = showUpdateBadge,
-                                            topPadding = effectiveTopPadding,
-                                            bottomPadding = mobileBottomClearance,
-                                            onScrollAtTopChanged = hideOnScroll::reportAtTop,
-                                            onModalOpenChanged = { screenModalOpen = it }
-                                        )
                                     }
                                 }
                             }
@@ -824,14 +839,15 @@ private fun AuthenticatedAfterglowShell(
                     }
                 }
 
-                // Subtle status-bar scrim when scrolled and header is hidden
+                // Opaque status-bar / cutout scrim when scrolled and header is hidden
                 if (hideOnScroll.isScrolled && collapseProgress > 0.01f) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
-                            .windowInsetsTopHeight(WindowInsets.statusBars)
-                            .background(tokens.background.copy(alpha = 0.88f * collapseProgress))
+                            .windowInsetsTopHeight(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+                            .zIndex(2.5f)
+                            .background(tokens.background)
                     )
                 }
 
@@ -841,8 +857,9 @@ private fun AuthenticatedAfterglowShell(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
-                            .windowInsetsTopHeight(WindowInsets.statusBars)
+                            .windowInsetsTopHeight(WindowInsets.statusBars.union(WindowInsets.displayCutout))
                             .defaultMinSize(minHeight = 28.dp)
+                            .zIndex(3.5f)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -860,6 +877,7 @@ private fun AuthenticatedAfterglowShell(
                 }
                 AfterglowTopBar(
                     onSearchClick = {
+                        hideOnScroll.resetForRouteChange()
                         showSettingsMenu = false
                         globalSearchInitialCategory = when (currentSection) {
                             AfterglowSection.MOVIES -> MediaCategory.MOVIE
@@ -881,6 +899,7 @@ private fun AuthenticatedAfterglowShell(
                     hazeState = hazeState,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
+                        .zIndex(3f)
                         .onSizeChanged { topBarHeightPx = it.height }
                         .graphicsLayer { translationY = topBarTranslateY }
                         .then(
@@ -899,6 +918,7 @@ private fun AuthenticatedAfterglowShell(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
+                        .zIndex(2.8f)
                         .padding(top = headerTotalHeightDp)
                         .graphicsLayer {
                             translationY = -headerContentHeightPx * collapseProgress
@@ -936,6 +956,7 @@ private fun AuthenticatedAfterglowShell(
                     hostState = snackbarHostState,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
+                        .zIndex(6f)
                         .navigationBarsPadding()
                         .padding(
                             start = spacing.space4,
@@ -983,10 +1004,14 @@ private fun AuthenticatedAfterglowShell(
                 ZenixBottomBar(
                     tabs = bottomTabs,
                     selectedIndex = selectedIndex,
-                    onSelectTab = { idx -> navigateToSection(bottomSections[idx]) },
+                    onSelectTab = { idx ->
+                        hideOnScroll.resetForRouteChange()
+                        navigateToSection(bottomSections[idx])
+                    },
                     hazeState = hazeState,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
+                        .zIndex(4f)
                         .then(if (isExpandedScreen) Modifier.widthIn(max = 560.dp) else Modifier)
                 )
 
@@ -994,7 +1019,8 @@ private fun AuthenticatedAfterglowShell(
                 AnimatedVisibility(
                     visible = showSettingsMenu,
                     enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(150, easing = FastOutSlowInEasing)),
-                    exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(120))
+                    exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(120)),
+                    modifier = Modifier.zIndex(5f)
                 ) {
                     Box(
                         modifier = Modifier
@@ -1028,6 +1054,7 @@ private fun AuthenticatedAfterglowShell(
                     },
                     modifier = Modifier
                         .align(Alignment.TopEnd)
+                        .zIndex(5.1f)
                         .statusBarsPadding()
                         .padding(top = 60.dp, end = 16.dp)
                 ) {

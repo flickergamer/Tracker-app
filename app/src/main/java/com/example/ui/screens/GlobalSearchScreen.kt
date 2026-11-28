@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.MediaCategory
 import com.example.data.model.MediaItem
 import com.example.data.model.WatchStatus
+import com.example.data.model.pluralizeTitles
 import com.example.data.tmdb.TmdbImageContext
 import com.example.ui.components.FloatingBottomBarClearance
 import com.example.ui.components.GlassIconButton
@@ -67,8 +68,9 @@ import com.example.ui.components.HorizontalScrollFadeBox
 import com.example.ui.components.NeonGlassCard
 import com.example.ui.components.NeonGlassChip
 import com.example.ui.components.NeonGlassTextField
-import com.example.ui.components.ObserveScrollTopState
+import com.example.ui.components.ObserveScrollState
 import com.example.ui.components.PosterArtwork
+import com.example.ui.components.ProvideFirstVisitAnimation
 import com.example.ui.components.RatingPill
 import com.example.ui.components.StaggeredFadeItem
 import com.example.ui.components.StatusPill
@@ -100,7 +102,7 @@ fun GlobalSearchScreen(
     headerCollapseProgress: Float = 0f,
     isPageScrolled: Boolean = false,
     bottomPadding: Dp = FloatingBottomBarClearance,
-    onScrollAtTopChanged: (Boolean) -> Unit = {},
+    onScrollMetricsChanged: (Boolean, Boolean, Boolean) -> Unit = { _, _, _ -> },
     onSearchFocusChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -158,56 +160,76 @@ fun GlobalSearchScreen(
     val listState = rememberLazyListState()
     if (results.isEmpty()) {
         LaunchedEffect(results.isEmpty()) {
-            onScrollAtTopChanged(true)
+            onScrollMetricsChanged(true, false, true)
         }
     } else {
-        ObserveScrollTopState(listState, onScrollAtTopChanged)
+        ObserveScrollState(listState, onScrollMetricsChanged)
     }
 
-    ZenixStickyHeaderScaffold(
-        topHeaderHeightDp = topPadding,
-        headerContentHeightPx = headerContentHeightPx,
-        headerCollapseProgress = headerCollapseProgress,
-        isScrolled = isPageScrolled,
-        modifier = modifier,
-        stickyHeader = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = spacing.space4, vertical = spacing.space2),
-                verticalArrangement = Arrangement.spacedBy(spacing.space3)
-            ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(spacing.space3)
-            ) {
-                GlassIconButton(
-                    onClick = onBack,
-                    glowColor = tokens.tertiaryAccent,
-                    size = 48.dp,
-                    modifier = Modifier.testTag("global_search_back_button")
+    ProvideFirstVisitAnimation(pageKey = "search") {
+        ZenixStickyHeaderScaffold(
+            topHeaderHeightDp = topPadding,
+            headerContentHeightPx = headerContentHeightPx,
+            headerCollapseProgress = headerCollapseProgress,
+            isScrolled = isPageScrolled,
+            modifier = modifier,
+            scrollableTitleHeader = {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = spacing.space4,
+                            end = spacing.space4,
+                            top = spacing.space1,
+                            bottom = spacing.space2
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.space3)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        tint = tokens.textPrimary
-                    )
+                    GlassIconButton(
+                        onClick = onBack,
+                        glowColor = tokens.tertiaryAccent,
+                        size = 48.dp,
+                        modifier = Modifier.testTag("global_search_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = tokens.textPrimary
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Search Library",
+                            style = MaterialTheme.typography.displayMedium,
+                            color = tokens.textPrimary,
+                            modifier = Modifier.zenixHeading()
+                        )
+                        Text(
+                            text = "${results.size} ${pluralizeTitles(results.size)} across your vault",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textSecondary
+                        )
+                    }
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Search Library",
-                        style = MaterialTheme.typography.displayMedium,
-                        color = tokens.textPrimary,
-                        modifier = Modifier.zenixHeading()
-                    )
-                    Text(
-                        text = "${results.size} ${if (results.size == 1) "title" else "titles"} across your vault",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tokens.textSecondary
-                    )
-                }
-            }
+            },
+            scrollOffsetPxProvider = {
+                if (results.isEmpty()) 0
+                else if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset
+                else Int.MAX_VALUE
+            },
+            stickyHeader = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = spacing.space4,
+                            end = spacing.space4,
+                            top = spacing.space1,
+                            bottom = spacing.space2
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(spacing.space2)
+                ) {
 
             NeonGlassTextField(
                 value = query,
@@ -342,54 +364,60 @@ fun GlobalSearchScreen(
                     }
                 }
             }
+            }
         }
-    }
-    ) { contentTopPadding ->
-        if (results.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(
+        ) { listTopPadding, _, scrollableTitleInList ->
+            if (results.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = listTopPadding, bottom = bottomPadding)
+                ) {
+                    scrollableTitleInList()
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = spacing.space4, vertical = spacing.space2)
+                    ) {
+                        ZenixEmptyState(
+                            icon = Icons.Rounded.SearchOff,
+                            title = if (allItems.isEmpty()) "Library is Empty" else "No Results Found",
+                            subtitle = if (allItems.isEmpty()) {
+                                "Add a movie, series, anime, or K-drama to start searching."
+                            } else {
+                                "Nothing matched your search or active filters."
+                            },
+                            accentColor = NeonCyan,
+                            primaryActionLabel = if (hasActiveFilter) "Clear filters" else null,
+                            onPrimaryAction = if (hasActiveFilter) {
+                                {
+                                    query = ""
+                                    selectedCategory = null
+                                    watchlistOnly = false
+                                    favouritesOnly = false
+                                    watchingOnly = false
+                                }
+                            } else null
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
                         start = spacing.space4,
                         end = spacing.space4,
-                        top = contentTopPadding + spacing.space2,
+                        top = listTopPadding + spacing.space1,
                         bottom = bottomPadding
-                    )
-            ) {
-                ZenixEmptyState(
-                    icon = Icons.Rounded.SearchOff,
-                    title = if (allItems.isEmpty()) "Library is Empty" else "No Results Found",
-                    subtitle = if (allItems.isEmpty()) {
-                        "Add a movie, series, anime, or K-drama to start searching."
-                    } else {
-                        "Nothing matched your search or active filters."
-                    },
-                    accentColor = NeonCyan,
-                    primaryActionLabel = if (hasActiveFilter) "Clear filters" else null,
-                    onPrimaryAction = if (hasActiveFilter) {
-                        {
-                            query = ""
-                            selectedCategory = null
-                            watchlistOnly = false
-                            favouritesOnly = false
-                            watchingOnly = false
-                        }
-                    } else null
-                )
-            }
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = spacing.space4,
-                    end = spacing.space4,
-                    top = contentTopPadding + spacing.space2,
-                    bottom = bottomPadding
-                ),
-                verticalArrangement = Arrangement.spacedBy(spacing.space3)
-            ) {
-                itemsIndexed(results, key = { _, it -> "gs_${it.id}" }) { idx, item ->
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(spacing.space3)
+                ) {
+                    item(key = "global_search_page_header") {
+                        scrollableTitleInList()
+                    }
+                    itemsIndexed(results, key = { _, it -> "gs_${it.id}" }) { idx, item ->
                     val accent = themedCategoryColor(item.categoryEnum)
                     StaggeredFadeItem(index = idx) {
                         NeonGlassCard(
@@ -458,4 +486,5 @@ fun GlobalSearchScreen(
             }
         }
     }
+}
 }

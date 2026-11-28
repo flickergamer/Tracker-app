@@ -48,8 +48,9 @@ import com.example.ui.components.HorizontalScrollFadeBox
 import com.example.ui.components.NeonGlassCard
 import com.example.ui.components.NeonGlassChip
 import com.example.ui.components.NeonRatingStars
-import com.example.ui.components.ObserveScrollTopState
+import com.example.ui.components.ObserveScrollState
 import com.example.ui.components.PosterArtwork
+import com.example.ui.components.ProvideFirstVisitAnimation
 import com.example.ui.components.RatingPill
 import com.example.ui.components.StaggeredFadeItem
 import com.example.ui.components.ZenixStickyHeaderScaffold
@@ -84,7 +85,8 @@ fun RankingsScreen(
     headerCollapseProgress: Float = 0f,
     isPageScrolled: Boolean = false,
     bottomPadding: Dp = FloatingBottomBarClearance,
-    onScrollAtTopChanged: (Boolean) -> Unit = {},
+    onScrollMetricsChanged: (Boolean, Boolean, Boolean) -> Unit = { _, _, _ -> },
+    onContentHeightChanged: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalZenixTokens.current
@@ -133,143 +135,186 @@ fun RankingsScreen(
     val listState = rememberLazyListState()
     if (rankedList.isEmpty()) {
         LaunchedEffect(rankedList.isEmpty()) {
-            onScrollAtTopChanged(true)
+            onScrollMetricsChanged(true, false, true)
         }
     } else {
-        ObserveScrollTopState(listState, onScrollAtTopChanged)
+        ObserveScrollState(listState, onScrollMetricsChanged)
     }
 
-    ZenixStickyHeaderScaffold(
-        topHeaderHeightDp = topPadding,
-        headerContentHeightPx = headerContentHeightPx,
-        headerCollapseProgress = headerCollapseProgress,
-        isScrolled = isPageScrolled,
-        modifier = modifier,
-        stickyHeader = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = spacing.space4, vertical = spacing.space2),
-                verticalArrangement = Arrangement.spacedBy(spacing.space3)
-            ) {
-            Text(
-                text = "Favourites & Rankings",
-                style = MaterialTheme.typography.displayMedium,
-                color = tokens.textPrimary,
-                modifier = Modifier.zenixHeading()
-            )
-
-            // 3-mode row: Top 10 / Favourites / All-Time
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(spacing.space2)
-            ) {
-                val modeAccents = listOf(NeonPurple, NeonPink, NeonAmber)
-                RankingModeTab.entries.forEachIndexed { idx, mode ->
-                    NeonGlassChip(
-                        label = mode.label,
-                        selected = selectedMode == mode,
-                        onClick = { selectedMode = mode },
-                        accentColor = modeAccents[idx],
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            // Category filter row: All / Movie / Web Series / Anime / K-Drama
-            val catScrollState = rememberScrollState()
-            HorizontalScrollFadeBox(
-                scrollState = catScrollState,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.horizontalScroll(catScrollState),
-                    horizontalArrangement = Arrangement.spacedBy(spacing.space2)
-                ) {
-                    NeonGlassChip(
-                        label = "All",
-                        selected = selectedCategory == null,
-                        onClick = { selectedCategory = null },
-                        accentColor = NeonCyan
-                    )
-                    MediaCategory.entries.forEach { cat ->
-                        NeonGlassChip(
-                            label = cat.label,
-                            selected = selectedCategory == cat,
-                            onClick = { selectedCategory = cat },
-                            accentColor = themedCategoryColor(cat)
-                        )
-                    }
-                }
-            }
-
-            NeonGlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                accentColor = tokens.secondaryAccent,
-                cornerRadius = radii.md,
-                contentPadding = PaddingValues(horizontal = spacing.space4, vertical = spacing.space3)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (autoRankByRating) "Auto-Rank by Personal Rating" else "Manual Custom Order",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = tokens.textPrimary
-                        )
-                        Text(
-                            text = if (autoRankByRating) "Ordered highest to lowest rating" else "Use arrows to customize rank #1–10",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = tokens.textSecondary
-                        )
-                    }
-                    ZenixToggleSwitch(
-                        checked = autoRankByRating,
-                        onCheckedChange = { autoRankByRating = it },
-                        accentColor = tokens.primaryAccent,
-                        contentDescriptionLabel = "Auto-rank by personal rating"
-                    )
-                }
-            }
+    var contentObserverMounted by remember { mutableStateOf(false) }
+    LaunchedEffect(rankedList.size, selectedMode, selectedCategory) {
+        if (contentObserverMounted) {
+            onContentHeightChanged()
+        } else {
+            contentObserverMounted = true
         }
     }
-    ) { contentTopPadding ->
-        if (rankedList.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(
+
+    ProvideFirstVisitAnimation(pageKey = "rankings") {
+        ZenixStickyHeaderScaffold(
+            topHeaderHeightDp = topPadding,
+            headerContentHeightPx = headerContentHeightPx,
+            headerCollapseProgress = headerCollapseProgress,
+            isScrolled = isPageScrolled,
+            modifier = modifier,
+            scrollableTitleHeader = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = spacing.space4,
+                            end = spacing.space4,
+                            top = spacing.space1,
+                            bottom = spacing.space2
+                        )
+                ) {
+                    Text(
+                        text = "Favourites & Rankings",
+                        style = MaterialTheme.typography.displayMedium,
+                        color = tokens.textPrimary,
+                        modifier = Modifier.zenixHeading()
+                    )
+                }
+            },
+            scrollOffsetPxProvider = {
+                if (rankedList.isEmpty()) 0
+                else if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset
+                else Int.MAX_VALUE
+            },
+            stickyHeader = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = spacing.space4,
+                            end = spacing.space4,
+                            top = spacing.space1,
+                            bottom = spacing.space2
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(spacing.space2)
+                ) {
+                    // 3-mode row: Top 10 / Favourites / All-Time
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.space2)
+                    ) {
+                        val modeAccents = listOf(NeonPurple, NeonPink, NeonAmber)
+                        RankingModeTab.entries.forEachIndexed { idx, mode ->
+                            NeonGlassChip(
+                                label = mode.label,
+                                selected = selectedMode == mode,
+                                onClick = { selectedMode = mode },
+                                accentColor = modeAccents[idx],
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    // Category filter row: All / Movie / Web Series / Anime / K-Drama
+                    val catScrollState = rememberScrollState()
+                    HorizontalScrollFadeBox(
+                        scrollState = catScrollState,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(catScrollState),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.space2)
+                        ) {
+                            NeonGlassChip(
+                                label = "All",
+                                selected = selectedCategory == null,
+                                onClick = { selectedCategory = null },
+                                accentColor = NeonCyan
+                            )
+                            MediaCategory.entries.forEach { cat ->
+                                NeonGlassChip(
+                                    label = cat.label,
+                                    selected = selectedCategory == cat,
+                                    onClick = { selectedCategory = cat },
+                                    accentColor = themedCategoryColor(cat)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        ) { listTopPadding, _, scrollableTitleInList ->
+            val autoRankCard: @Composable () -> Unit = {
+                NeonGlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    accentColor = tokens.secondaryAccent,
+                    cornerRadius = radii.md,
+                    contentPadding = PaddingValues(horizontal = spacing.space4, vertical = spacing.space3)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (autoRankByRating) "Auto-Rank by Personal Rating" else "Manual Custom Order",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = tokens.textPrimary
+                            )
+                            Text(
+                                text = if (autoRankByRating) "Ordered highest to lowest rating" else "Use arrows to customize rank #1–10",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.textSecondary
+                            )
+                        }
+                        ZenixToggleSwitch(
+                            checked = autoRankByRating,
+                            onCheckedChange = { autoRankByRating = it },
+                            accentColor = tokens.primaryAccent,
+                            contentDescriptionLabel = "Auto-rank by personal rating"
+                        )
+                    }
+                }
+            }
+
+            if (rankedList.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = listTopPadding, bottom = bottomPadding)
+                ) {
+                    scrollableTitleInList()
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = spacing.space4, vertical = spacing.space2)
+                    ) {
+                        EmptyStateView(
+                            title = "No Titles in $emptyScopeLabel",
+                            subtitle = "Rate titles or mark favourites and all-time favourites in your library to curate this leaderboard.",
+                            actionLabel = "Browse Library",
+                            onAction = onOpenLibrary,
+                            accentColor = tokens.ratingGold,
+                            icon = Icons.Rounded.EmojiEvents
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
                         start = spacing.space4,
                         end = spacing.space4,
-                        top = contentTopPadding + spacing.space2,
+                        top = listTopPadding + spacing.space1,
                         bottom = bottomPadding
-                    )
-            ) {
-                EmptyStateView(
-                    title = "No Titles in $emptyScopeLabel",
-                    subtitle = "Rate titles or mark favourites and all-time favourites in your library to curate this leaderboard.",
-                    actionLabel = "Browse Library",
-                    onAction = onOpenLibrary,
-                    accentColor = tokens.ratingGold,
-                    icon = Icons.Rounded.EmojiEvents
-                )
-            }
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = spacing.space4,
-                    end = spacing.space4,
-                    top = contentTopPadding + spacing.space2,
-                    bottom = bottomPadding
-                ),
-                verticalArrangement = Arrangement.spacedBy(spacing.space4)
-            ) {
-                itemsIndexed(rankedList, key = { _, item -> item.id }) { index, item ->
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(spacing.space4)
+                ) {
+                    item(key = "rankings_page_header") {
+                        scrollableTitleInList()
+                    }
+                    item(key = "rankings_auto_toggle") {
+                        autoRankCard()
+                    }
+                    itemsIndexed(rankedList, key = { _, item -> item.id }) { index, item ->
                     val accent = if (index < 3) tokens.ratingGold else themedPaletteColor(index)
                     StaggeredFadeItem(index = index) {
                         NeonGlassCard(
@@ -392,4 +437,5 @@ fun RankingsScreen(
             }
         }
     }
+}
 }
