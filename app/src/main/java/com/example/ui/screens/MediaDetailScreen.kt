@@ -12,14 +12,19 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -45,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,10 +71,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.data.model.MediaCategory
 import com.example.data.model.MediaItem
 import com.example.data.model.formatWatchTime
+import com.example.data.tmdb.TmdbImageContext
+import com.example.data.tmdb.TmdbImageUrl
+import com.example.data.tmdb.ZenixPerfLogger
 import com.example.ui.components.AfterglowBackdrop
 import com.example.ui.components.GlassIconButton
 import com.example.ui.components.GlassSecondaryButton
@@ -83,6 +93,7 @@ import com.example.ui.components.NeonRatingStars
 import com.example.ui.components.PosterArtwork
 import com.example.ui.components.RatingPill
 import com.example.ui.components.StatusPill
+import com.example.ui.components.ZenixShimmerBox
 import com.example.ui.components.neonGlow
 import com.example.ui.components.themedCategoryColor
 import com.example.ui.components.zenixHeading
@@ -108,6 +119,8 @@ fun MediaDetailScreen(
     onIncrementRewatch: () -> Unit,
     onDecrementRewatch: () -> Unit,
     onNotify: (String) -> Unit,
+    isEnriching: Boolean = false,
+    onEnrichDetails: (MediaItem) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -124,6 +137,11 @@ fun MediaDetailScreen(
     var newSeasonEpInput by remember { mutableStateOf("12") }
     var sharingBusy by remember { mutableStateOf(false) }
 
+    LaunchedEffect(item.id) {
+        ZenixPerfLogger.markDetailRendered(item.id, item.title)
+        onEnrichDetails(item)
+    }
+
     BackHandler(onBack = onBack)
 
     AfterglowBackdrop(modifier = modifier.fillMaxSize()) {
@@ -131,7 +149,7 @@ fun MediaDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
         ) {
             // Top bar
             Row(
@@ -220,23 +238,37 @@ fun MediaDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(spacing.space4)
             ) {
                 // Hero Poster + Optional Widescreen Backdrop + Core Metadata Card
+                val resolvedBackdropUrl = remember(item.backdropUrl) {
+                    TmdbImageUrl.buildUrl(item.backdropUrl, TmdbImageContext.DETAIL_BACKDROP)
+                }
+                var backdropFailed by remember(item.id, resolvedBackdropUrl) { mutableStateOf(false) }
+
                 LiquidGlassHeroCard(accentColor = categoryAccent) {
-                    if (item.backdropUrl.isNotBlank()) {
+                    if (resolvedBackdropUrl.isNotBlank() && !backdropFailed) {
+                        LaunchedEffect(resolvedBackdropUrl) {
+                            ZenixPerfLogger.recordImageRequest("detail_backdrop", resolvedBackdropUrl, highPriority = true)
+                        }
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(132.dp)
                                 .padding(bottom = spacing.space3)
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 9f)
                                 .clip(RoundedCornerShape(radii.md))
                         ) {
                             SubcomposeAsyncImage(
                                 model = ImageRequest.Builder(context)
-                                    .data(item.backdropUrl)
-                                    .crossfade(!reducedMotion)
+                                    .data(resolvedBackdropUrl)
+                                    .crossfade(if (reducedMotion) 0 else 200)
+                                    .diskCachePolicy(CachePolicy.ENABLED)
+                                    .memoryCachePolicy(CachePolicy.ENABLED)
                                     .build(),
                                 contentDescription = "${item.title} backdrop",
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier.fillMaxSize(),
+                                loading = { ZenixShimmerBox(modifier = Modifier.fillMaxSize(), cornerRadius = radii.md) },
+                                error = {
+                                    LaunchedEffect(resolvedBackdropUrl) { backdropFailed = true }
+                                }
                             )
                             Box(
                                 modifier = Modifier
@@ -257,9 +289,12 @@ fun MediaDetailScreen(
                             posterUrl = item.posterUrl,
                             title = item.title,
                             category = item.categoryEnum,
+                            imageContext = TmdbImageContext.DETAIL_POSTER,
+                            highPriority = true,
+                            screenTag = "detail_poster",
                             modifier = Modifier
                                 .width(120.dp)
-                                .height(176.dp)
+                                .aspectRatio(2f / 3f)
                                 .then(
                                     if (tokens.useGlow) {
                                         Modifier.neonGlow(categoryAccent, cornerRadius = 16.dp, alpha = 0.34f, spread = 8.dp)
@@ -562,7 +597,7 @@ fun MediaDetailScreen(
                     }
                 }
 
-                // Synopsis
+                // Synopsis (with subtle shimmer only while background enrichment fetches missing synopsis)
                 if (item.synopsis.isNotBlank()) {
                     NeonGlassCard(
                         modifier = Modifier.fillMaxWidth(),
@@ -572,6 +607,19 @@ fun MediaDetailScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Synopsis", style = MaterialTheme.typography.titleMedium, color = tokens.tertiaryAccent)
                             Text(item.synopsis, style = MaterialTheme.typography.bodyMedium, color = tokens.textPrimary)
+                        }
+                    }
+                } else if (isEnriching) {
+                    NeonGlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        accentColor = tokens.tertiaryAccent,
+                        contentPadding = PaddingValues(16.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Synopsis", style = MaterialTheme.typography.titleMedium, color = tokens.tertiaryAccent)
+                            ZenixShimmerBox(modifier = Modifier.fillMaxWidth().height(14.dp), cornerRadius = 6.dp)
+                            ZenixShimmerBox(modifier = Modifier.fillMaxWidth(0.88f).height(14.dp), cornerRadius = 6.dp)
+                            ZenixShimmerBox(modifier = Modifier.fillMaxWidth(0.64f).height(14.dp), cornerRadius = 6.dp)
                         }
                     }
                 }
@@ -620,7 +668,18 @@ fun MediaDetailScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         DetailRow("Genres", item.normalizedGenre.ifBlank { "—" })
                         DetailRow("Director / Creator", item.director.ifBlank { "—" })
-                        DetailRow("Main Cast", item.mainCast.ifBlank { "—" })
+                        if (item.mainCast.isBlank() && isEnriching) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Main Cast", style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
+                                ZenixShimmerBox(modifier = Modifier.size(width = 130.dp, height = 14.dp), cornerRadius = 6.dp)
+                            }
+                        } else {
+                            DetailRow("Main Cast", item.mainCast.ifBlank { "—" })
+                        }
                         DetailRow("Country", item.country.ifBlank { "—" })
                         DetailRow("Watched Time", formatWatchTime(item.watchedTimeMinutes))
                         DetailRow("Start Date", item.startDate.ifBlank { "—" })

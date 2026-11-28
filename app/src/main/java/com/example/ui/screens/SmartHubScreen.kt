@@ -58,6 +58,7 @@ import com.example.data.model.QuoteItem
 import com.example.data.model.UserProfile
 import com.example.data.model.WatchStatus
 import com.example.data.model.formatWatchTime
+import com.example.data.tmdb.TmdbImageContext
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.FloatingBottomBarClearance
 import com.example.ui.components.GlassSecondaryButton
@@ -339,7 +340,14 @@ fun SmartHubScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    PosterArtwork(item.posterUrl, item.title, item.categoryEnum, Modifier.size(56.dp, 80.dp))
+                                    PosterArtwork(
+                                        posterUrl = item.posterUrl,
+                                        title = item.title,
+                                        category = item.categoryEnum,
+                                        imageContext = TmdbImageContext.LIST_THUMB,
+                                        screenTag = "smart_hub",
+                                        modifier = Modifier.size(56.dp, 80.dp)
+                                    )
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(item.title, style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         val colMeta = listOfNotNull(
@@ -603,7 +611,14 @@ private fun SmartMediaCard(item: MediaItem, badge: String, onClick: () -> Unit) 
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PosterArtwork(item.posterUrl, item.title, item.categoryEnum, Modifier.size(62.dp, 88.dp))
+            PosterArtwork(
+                posterUrl = item.posterUrl,
+                title = item.title,
+                category = item.categoryEnum,
+                imageContext = TmdbImageContext.LIST_THUMB,
+                screenTag = "smart_hub",
+                modifier = Modifier.size(62.dp, 88.dp)
+            )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(badge, style = MaterialTheme.typography.labelSmall, color = accent)
                 Text(item.title, style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)

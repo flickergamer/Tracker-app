@@ -46,18 +46,23 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarBorder
@@ -73,6 +78,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -2232,6 +2238,60 @@ fun ZenixOfflineBanner(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Lightweight GPU-friendly shimmer block for image loading and detail metadata enrichment.
+ */
+@Composable
+fun ZenixShimmerBox(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 0.dp
+) {
+    val tokens = LocalZenixTokens.current
+    val reducedMotion = LocalReducedMotion.current
+    val shape = RoundedCornerShape(cornerRadius)
+    if (reducedMotion) {
+        Box(
+            modifier = modifier
+                .clip(shape)
+                .background(tokens.textPrimary.copy(alpha = 0.10f))
+        )
+    } else {
+        val transition = rememberInfiniteTransition(label = "zenix_shimmer_box")
+        val shift by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "shimmer_shift"
+        )
+        Box(
+            modifier = modifier
+                .clip(shape)
+                .drawBehind {
+                    val w = size.width.coerceAtLeast(1f)
+                    val h = size.height.coerceAtLeast(1f)
+                    val startX = (-w * 0.6f) + (w * 2.2f * shift)
+                    drawRect(
+                        color = tokens.textPrimary.copy(alpha = 0.07f)
+                    )
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                tokens.textPrimary.copy(alpha = 0.14f),
+                                Color.Transparent
+                            ),
+                            start = Offset(startX, 0f),
+                            end = Offset(startX + w * 0.65f, h * 0.45f)
+                        )
+                    )
+                }
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddCategoryBottomSheet(
@@ -2250,32 +2310,42 @@ fun AddCategoryBottomSheet(
         sheetState = sheetState,
         containerColor = tokens.dialogBackground,
         contentColor = tokens.textPrimary,
+        contentWindowInsets = { WindowInsets(0) },
         shape = RoundedCornerShape(topStart = radii.lg, topEnd = radii.lg)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = spacing.space4, vertical = spacing.space2),
-            verticalArrangement = Arrangement.spacedBy(spacing.space3)
-        ) {
-            Text(
-                text = "Add to ZENIX",
-                style = MaterialTheme.typography.headlineMedium,
-                color = tokens.textPrimary,
-                modifier = Modifier.zenixHeading()
-            )
-            Text(
-                text = if (preselectedCategory != null) {
-                    "Preselected ${preselectedCategory.label}. Tap another category or continue below."
-                } else {
-                    "Choose what kind of title you want to log."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = tokens.textSecondary
-            )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Fixed header
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.space4, vertical = spacing.space2),
+                verticalArrangement = Arrangement.spacedBy(spacing.space1)
+            ) {
+                Text(
+                    text = "Add to ZENIX",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = tokens.textPrimary,
+                    modifier = Modifier.zenixHeading()
+                )
+                Text(
+                    text = if (preselectedCategory != null) {
+                        "Preselected ${preselectedCategory.label}. Tap another category or continue below."
+                    } else {
+                        "Choose what kind of title you want to log."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.textSecondary
+                )
+            }
 
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.space2)) {
+            // Scrollable options body
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = spacing.space4, end = spacing.space4, top = spacing.space2, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(spacing.space2)
+            ) {
                 MediaCategory.entries.forEach { category ->
                     val accent = themedCategoryColor(category)
                     val isSelected = selectedCategory == category
@@ -2363,21 +2433,47 @@ fun AddCategoryBottomSheet(
 
             val chosen = selectedCategory
             if (chosen != null) {
-                NeonPrimaryButton(
-                    onClick = { onSelectCategory(chosen) },
-                    accentColor = themedCategoryColor(chosen),
-                    cornerRadius = radii.md,
+                HorizontalDivider(thickness = 0.5.dp, color = tokens.outlineSubtle)
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("add_sheet_continue_button")
+                        .background(tokens.dialogBackground)
+                        .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(spacing.space2))
-                    Text("Continue as ${chosen.label}", fontWeight = FontWeight.Bold)
+                    GlassSecondaryButton(
+                        onClick = onDismiss,
+                        cornerRadius = radii.md,
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text("Cancel")
+                    }
+                    NeonPrimaryButton(
+                        onClick = { onSelectCategory(chosen) },
+                        accentColor = themedCategoryColor(chosen),
+                        cornerRadius = radii.md,
+                        modifier = Modifier
+                            .weight(2f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("add_sheet_continue_button")
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(spacing.space2))
+                        Text("Continue as ${chosen.label}", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
+            } else {
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                        .height(12.dp)
+                )
             }
-
-            Spacer(modifier = Modifier.height(spacing.space2))
         }
     }
 }

@@ -224,8 +224,8 @@ class TmdbRepository {
                 TmdbPrefillResult(
                     title = d.name,
                     category = category,
-                    posterUrl = d.posterPath?.let { "https://image.tmdb.org/t/p/w500$it" } ?: "",
-                    backdropUrl = d.backdropPath?.let { "https://image.tmdb.org/t/p/w780$it" } ?: "",
+                    posterUrl = d.posterPath?.let { TmdbImageUrl.normalizeForStorage(it) } ?: "",
+                    backdropUrl = d.backdropPath?.let { TmdbImageUrl.normalizeForStorage(it) } ?: "",
                     genre = normalizedGenres,
                     language = mapLanguageCode(d.originalLanguage),
                     releaseYear = year,
@@ -258,8 +258,8 @@ class TmdbRepository {
                 TmdbPrefillResult(
                     title = d.title,
                     category = MediaCategory.MOVIE,
-                    posterUrl = d.posterPath?.let { "https://image.tmdb.org/t/p/w500$it" } ?: "",
-                    backdropUrl = d.backdropPath?.let { "https://image.tmdb.org/t/p/w780$it" } ?: "",
+                    posterUrl = d.posterPath?.let { TmdbImageUrl.normalizeForStorage(it) } ?: "",
+                    backdropUrl = d.backdropPath?.let { TmdbImageUrl.normalizeForStorage(it) } ?: "",
                     genre = normalizeGenres(d.genres.joinToString(", ") { it.name }),
                     language = mapLanguageCode(d.originalLanguage),
                     releaseYear = year,
@@ -278,6 +278,41 @@ class TmdbRepository {
                     notes = ""
                 )
             )
+        }
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    suspend fun fetchExtrasForTitle(
+        apiKey: String,
+        title: String,
+        category: MediaCategory,
+        releaseYear: Long
+    ): Result<TmdbPrefillResult?> = try {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isBlank()) {
+            Result.success(null)
+        } else {
+            val expectedType = if (category == MediaCategory.MOVIE) "movie" else "tv"
+            val candidates = api.searchMulti(apiKey, cleanTitle).results
+                .filter { it.mediaType == expectedType }
+            val bestMatch = candidates.maxByOrNull { cand ->
+                var score = 0
+                val candTitle = (cand.title ?: cand.name ?: "").trim()
+                if (candTitle.equals(cleanTitle, ignoreCase = true)) score += 100
+                else if (candTitle.contains(cleanTitle, ignoreCase = true) || cleanTitle.contains(candTitle, ignoreCase = true)) score += 40
+                val candYear = (cand.releaseDate ?: cand.firstAirDate)?.take(4)?.toLongOrNull() ?: 0L
+                if (releaseYear > 0L && candYear == releaseYear) score += 50
+                if (!cand.posterPath.isNullOrBlank()) score += 5
+                score
+            } ?: api.searchMulti(apiKey, cleanTitle).results
+                .firstOrNull { it.mediaType == "movie" || it.mediaType == "tv" }
+
+            if (bestMatch == null) {
+                Result.success(null)
+            } else {
+                fetchDetails(apiKey, bestMatch).map { it }
+            }
         }
     } catch (e: Exception) {
         Result.failure(e)

@@ -11,6 +11,7 @@ import com.example.data.model.UserProfile
 import com.example.data.model.WatchStatus
 import com.example.data.model.normalizeGenres
 import com.example.data.model.normalizePlatform
+import com.example.data.tmdb.TmdbImageUrl
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -217,9 +218,13 @@ class AfterglowRepository(
         return try {
             val uid = requireUserId(userId)
             val dirty = items.filter { item ->
+                val normPoster = TmdbImageUrl.normalizeForStorage(item.posterUrl)
+                val normBackdrop = TmdbImageUrl.normalizeForStorage(item.backdropUrl)
                 item.id.isNotBlank() && (
                     item.genre != normalizeGenres(item.genre) ||
-                        item.streamingPlatform != normalizePlatform(item.streamingPlatform)
+                        item.streamingPlatform != normalizePlatform(item.streamingPlatform) ||
+                        item.posterUrl != normPoster ||
+                        item.backdropUrl != normBackdrop
                     )
             }
             if (dirty.isEmpty()) return Result.success(0)
@@ -227,11 +232,19 @@ class AfterglowRepository(
             dirty.chunked(450).forEach { chunk ->
                 val batch = db.batch()
                 chunk.forEach { item ->
+                    val normPoster = TmdbImageUrl.normalizeForStorage(item.posterUrl).let { p ->
+                        if (p.startsWith("data:image/", ignoreCase = true) && p.length > 1000) "" else p.take(1000)
+                    }
+                    val normBackdrop = TmdbImageUrl.normalizeForStorage(item.backdropUrl).let { b ->
+                        if (b.startsWith("data:image/", ignoreCase = true) && b.length > 1000) "" else b.take(1000)
+                    }
                     batch.update(
                         col.document(item.id),
                         mapOf(
                             "genre" to normalizeGenres(item.genre).take(160),
                             "streamingPlatform" to normalizePlatform(item.streamingPlatform).take(80),
+                            "posterUrl" to normPoster,
+                            "backdropUrl" to normBackdrop,
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     )

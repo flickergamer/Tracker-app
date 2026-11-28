@@ -23,15 +23,19 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -80,8 +84,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.AVAILABLE_MOODS
 import com.example.data.model.MediaCategory
 import com.example.data.model.MediaItem
@@ -92,9 +94,11 @@ import com.example.data.model.WatchStatus
 import com.example.data.model.WatchlistPriority
 import com.example.data.model.normalizeGenres
 import com.example.data.model.normalizePlatform
+import com.example.data.tmdb.TmdbImageUrl
 import com.example.data.tmdb.TmdbMultiResult
 import com.example.data.tmdb.TmdbPreferences
 import com.example.data.tmdb.TmdbPrefillResult
+import com.example.data.tmdb.ZenixImageCompressor
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.LocalZenixRadii
@@ -326,11 +330,13 @@ fun MediaEditorDialog(
                         emptyList()
                     }
 
+                    val optimizedPoster = ZenixImageCompressor.optimizePosterInput(context, posterUrl)
+                    val optimizedBackdrop = ZenixImageCompressor.optimizePosterInput(context, backdropUrl)
                     val finalItem = (initialItem ?: MediaItem()).copy(
                         title = cleanTitle.take(160),
                         mediaCategory = category.name,
-                        posterUrl = posterUrl.trim().take(1000),
-                        backdropUrl = backdropUrl.trim().take(1000),
+                        posterUrl = TmdbImageUrl.normalizeForStorage(optimizedPoster).take(1000),
+                        backdropUrl = TmdbImageUrl.normalizeForStorage(optimizedBackdrop).take(1000),
                         genre = normalizeGenres(genre).take(160),
                         language = language.trim().take(60),
                         releaseYear = parsedYear,
@@ -371,9 +377,14 @@ fun MediaEditorDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = attemptClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
     ) {
         BackHandler(onBack = attemptClose)
 
@@ -382,9 +393,8 @@ fun MediaEditorDialog(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
-                    .navigationBarsPadding()
             ) {
-                // Top Bar
+                // Top Bar (fixed height)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -414,14 +424,19 @@ fun MediaEditorDialog(
                         )
                     }
                 }
-                HorizontalDivider(color = tokens.outlineSubtle)
+                HorizontalDivider(thickness = 0.5.dp, color = tokens.outlineSubtle)
 
-                // Scrollable Body
+                // Scrollable Body (flex 1, 16dp bottom padding so More details / Delete stays clear)
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
-                        .padding(spacing.space4),
+                        .padding(
+                            start = spacing.space4,
+                            end = spacing.space4,
+                            top = spacing.space4,
+                            bottom = 16.dp
+                        ),
                     verticalArrangement = Arrangement.spacedBy(spacing.space4)
                 ) {
                     if (validationError != null) {
@@ -1135,23 +1150,25 @@ fun MediaEditorDialog(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
                 }
 
-                // Fixed Sticky Bottom Save Bar
-                HorizontalDivider(color = tokens.outlineSubtle)
+                // Pinned Bottom Action Bar (last flex item, opaque solid surface, nav+IME inset safe)
+                HorizontalDivider(thickness = 0.5.dp, color = tokens.outlineSubtle)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(tokens.background.copy(alpha = 0.94f))
-                        .padding(horizontal = spacing.space4, vertical = spacing.space3),
-                    horizontalArrangement = Arrangement.spacedBy(spacing.space3),
+                        .background(tokens.background)
+                        .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     GlassSecondaryButton(
                         onClick = attemptClose,
                         cornerRadius = radii.md,
-                        modifier = Modifier.weight(0.38f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
                     ) {
                         Text("Cancel")
                     }
@@ -1159,7 +1176,8 @@ fun MediaEditorDialog(
                         onClick = performSave,
                         cornerRadius = radii.md,
                         modifier = Modifier
-                            .weight(0.62f)
+                            .weight(2f)
+                            .defaultMinSize(minHeight = 48.dp)
                             .testTag("save_media_button")
                     ) {
                         Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))

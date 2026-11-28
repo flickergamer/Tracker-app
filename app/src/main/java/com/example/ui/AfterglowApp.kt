@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -121,6 +122,8 @@ import com.example.data.model.MediaCategory
 import com.example.data.model.MediaItem
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
+import com.example.data.tmdb.ZenixPerfLogger
+import com.example.data.tmdb.preloadDetailImages
 import com.example.ui.components.AddCategoryBottomSheet
 import com.example.ui.components.AfterglowBackdrop
 import com.example.ui.components.AfterglowTopBar
@@ -285,6 +288,8 @@ private fun AuthenticatedAfterglowShell(
     val stats by viewModel.dashboardStats.collectAsStateWithLifecycle()
     val achievements by viewModel.achievements.collectAsStateWithLifecycle()
     val cloudSyncState by viewModel.cloudSyncUiState.collectAsStateWithLifecycle()
+    val isInitialCloudSyncing by viewModel.isInitialCloudSyncing.collectAsStateWithLifecycle()
+    val enrichingItemIds by viewModel.enrichingItemIds.collectAsStateWithLifecycle()
 
     val profile = (profileState as? UiState.Success)?.data ?: UserProfile(
         userId = currentUserId,
@@ -348,6 +353,12 @@ private fun AuthenticatedAfterglowShell(
         addSheetPreselected = preselected
         addSheetWatchlist = isWatchlist
         showAddSheet = true
+    }
+
+    val openMediaDetail: (MediaItem) -> Unit = { item ->
+        ZenixPerfLogger.startDetailOpen(item.id)
+        preloadDetailImages(context, item.posterUrl, item.backdropUrl)
+        detailItemId = item.id
     }
 
     LaunchedEffect(lastLaunchedVersion) {
@@ -483,6 +494,27 @@ private fun AuthenticatedAfterglowShell(
                             ZenixOfflineBanner()
                         }
 
+                        AnimatedVisibility(visible = isInitialCloudSyncing && allItems.isNotEmpty() && isOnline) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = spacing.space4, vertical = spacing.space1),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.space2)
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(12.dp),
+                                    strokeWidth = 1.75.dp,
+                                    color = NeonCyan
+                                )
+                                Text(
+                                    text = "Syncing library...",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tokens.textSecondary
+                                )
+                            }
+                        }
+
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -524,7 +556,7 @@ private fun AuthenticatedAfterglowShell(
                                                 isSearch -> GlobalSearchScreen(
                                                     allItems = allItems,
                                                     onBack = { showGlobalSearch = false },
-                                                    onSelectItem = { item -> detailItemId = item.id },
+                                                    onSelectItem = openMediaDetail,
                                                     initialCategory = globalSearchInitialCategory,
                                                     initialWatchlistOnly = globalSearchInitialWatchlistOnly,
                                                     bottomPadding = mobileBottomClearance
@@ -549,7 +581,7 @@ private fun AuthenticatedAfterglowShell(
                                                     profile = profile,
                                                     stats = stats,
                                                     onOpenAddPicker = { openAddPicker(null, false) },
-                                                    onSelectItem = { detailItemId = it.id },
+                                                    onSelectItem = openMediaDetail,
                                                     onStepEpisode = viewModel::stepEpisode,
                                                     onToggleFavourite = viewModel::toggleFavourite,
                                                     onOpenWatchlist = { navigateToSection(AfterglowSection.WATCHLIST) },
@@ -567,7 +599,7 @@ private fun AuthenticatedAfterglowShell(
                                                     allItems = allItems,
                                                     compact = profile.compactMode,
                                                     onAdd = { cat -> openAddPicker(cat, false) },
-                                                    onSelect = { detailItemId = it.id },
+                                                    onSelect = openMediaDetail,
                                                     onEdit = {
                                                         editorItem = it
                                                         showEditor = true
@@ -586,7 +618,7 @@ private fun AuthenticatedAfterglowShell(
                                                     allItems = allItems,
                                                     compact = profile.compactMode,
                                                     onAdd = { cat -> openAddPicker(cat, false) },
-                                                    onSelect = { detailItemId = it.id },
+                                                    onSelect = openMediaDetail,
                                                     onEdit = {
                                                         editorItem = it
                                                         showEditor = true
@@ -605,7 +637,7 @@ private fun AuthenticatedAfterglowShell(
                                                     allItems = allItems,
                                                     compact = profile.compactMode,
                                                     onAdd = { cat -> openAddPicker(cat, false) },
-                                                    onSelect = { detailItemId = it.id },
+                                                    onSelect = openMediaDetail,
                                                     onEdit = {
                                                         editorItem = it
                                                         showEditor = true
@@ -624,7 +656,7 @@ private fun AuthenticatedAfterglowShell(
                                                     allItems = allItems,
                                                     compact = profile.compactMode,
                                                     onAdd = { cat -> openAddPicker(cat, false) },
-                                                    onSelect = { detailItemId = it.id },
+                                                    onSelect = openMediaDetail,
                                                     onEdit = {
                                                         editorItem = it
                                                         showEditor = true
@@ -641,7 +673,7 @@ private fun AuthenticatedAfterglowShell(
                                                 section == AfterglowSection.WATCHLIST -> WatchlistScreen(
                                                     allItems = allItems,
                                                     onAddWatchlistItem = { openAddPicker(MediaCategory.MOVIE, true) },
-                                                    onSelectItem = { detailItemId = it.id },
+                                                    onSelectItem = openMediaDetail,
                                                     onMoveToLibrary = viewModel::moveWatchlistToLibrary,
                                                     onDeleteItem = viewModel::deleteMediaItem,
                                                     onBack = { navigateToSection(AfterglowSection.DASHBOARD) },
@@ -654,7 +686,7 @@ private fun AuthenticatedAfterglowShell(
 
                                                 section == AfterglowSection.RANKINGS -> RankingsScreen(
                                                     allItems = allItems,
-                                                    onSelectItem = { detailItemId = it.id },
+                                                    onSelectItem = openMediaDetail,
                                                     onUpdateManualRank = viewModel::updateManualRank,
                                                     onToggleFavourite = viewModel::toggleFavourite,
                                                     onToggleAllTime = viewModel::toggleAllTimeFavourite,
@@ -666,7 +698,7 @@ private fun AuthenticatedAfterglowShell(
                                                     stats = stats,
                                                     profile = profile,
                                                     allItems = allItems,
-                                                    onSelectItem = { detailItemId = it.id },
+                                                    onSelectItem = openMediaDetail,
                                                     onAddTitle = { openAddPicker(null, false) },
                                                     onOpenYearInReview = { showYearInReview = true },
                                                     bottomPadding = mobileBottomClearance
@@ -679,7 +711,7 @@ private fun AuthenticatedAfterglowShell(
                                                     achievements = achievements,
                                                     stats = stats,
                                                     profile = profile,
-                                                    onSelectItem = { detailItemId = it.id },
+                                                    onSelectItem = openMediaDetail,
                                                     onResumeDropped = viewModel::resumeDroppedItem,
                                                     onIncrementRewatch = viewModel::incrementRewatch,
                                                     onSaveQuote = viewModel::saveQuote,
@@ -890,7 +922,9 @@ private fun AuthenticatedAfterglowShell(
                 onToggleHiddenGem = { viewModel.toggleHiddenGem(detailItem) },
                 onIncrementRewatch = { viewModel.incrementRewatch(detailItem) },
                 onDecrementRewatch = { viewModel.decrementRewatch(detailItem) },
-                onNotify = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
+                onNotify = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                isEnriching = detailItem.id in enrichingItemIds,
+                onEnrichDetails = { viewModel.enrichItemDetailsIfNeeded(context, it, isOnline) }
             )
         }
 

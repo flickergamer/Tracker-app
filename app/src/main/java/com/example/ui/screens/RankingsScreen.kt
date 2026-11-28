@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.model.MediaCategory
 import com.example.data.model.MediaItem
+import com.example.data.tmdb.TmdbImageContext
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.FloatingBottomBarClearance
 import com.example.ui.components.HorizontalScrollFadeBox
@@ -255,6 +256,9 @@ fun RankingsScreen(
                                     posterUrl = item.posterUrl,
                                     title = item.title,
                                     category = item.categoryEnum,
+                                    imageContext = TmdbImageContext.LIST_THUMB,
+                                    highPriority = index < 4,
+                                    screenTag = "rankings",
                                     modifier = Modifier.size(width = 52.dp, height = 74.dp)
                                 )
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.space1)) {

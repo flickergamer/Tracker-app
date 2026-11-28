@@ -1,6 +1,9 @@
 package com.example.data.model
 
 import androidx.annotation.Keep
+import androidx.compose.runtime.Immutable
+import com.example.data.tmdb.TmdbImageUrl
+import com.example.data.tmdb.TmdbPrefillResult
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.FieldValue
@@ -165,6 +168,7 @@ fun normalizePlatform(raw: String): String {
 }
 
 @Keep
+@Immutable
 @IgnoreExtraProperties
 data class SeasonProgress(
     val seasonNumber: Long = 1L,
@@ -232,6 +236,7 @@ data class UserProfile(
 }
 
 @Keep
+@Immutable
 @IgnoreExtraProperties
 data class MediaItem(
     @DocumentId val id: String = "",
@@ -409,6 +414,33 @@ data class MediaItem(
         )
     }
 
+    fun mergeMissingTmdbExtras(prefill: TmdbPrefillResult): MediaItem {
+        val nextPoster = posterUrl.ifBlank { TmdbImageUrl.normalizeForStorage(prefill.posterUrl) }
+        val nextBackdrop = backdropUrl.ifBlank { TmdbImageUrl.normalizeForStorage(prefill.backdropUrl) }
+        val nextSynopsis = synopsis.ifBlank { prefill.synopsis.trim().take(1500) }
+        val nextCast = mainCast.ifBlank { prefill.mainCast.trim().take(400) }
+        val nextTrailer = trailerLink.ifBlank { prefill.trailerLink.trim().take(500) }
+        val nextImdbLink = imdbLink.ifBlank { prefill.imdbLink.trim().take(500) }
+        val nextDirector = director.ifBlank { prefill.director.trim().take(160) }
+        val nextCountry = country.ifBlank { prefill.country.trim().take(80) }
+        val nextGenre = if (genre.isBlank()) normalizeGenres(prefill.genre).take(160) else genre
+        val nextImdbRating = if (imdbRating <= 0.0 && prefill.imdbRating > 0.0) prefill.imdbRating else imdbRating
+        val nextRuntime = if (runtimeMinutes <= 0L && prefill.runtimeMinutes > 0L) prefill.runtimeMinutes else runtimeMinutes
+        return copy(
+            posterUrl = nextPoster,
+            backdropUrl = nextBackdrop,
+            synopsis = nextSynopsis,
+            mainCast = nextCast,
+            trailerLink = nextTrailer,
+            imdbLink = nextImdbLink,
+            director = nextDirector,
+            country = nextCountry,
+            genre = nextGenre,
+            imdbRating = nextImdbRating,
+            runtimeMinutes = nextRuntime
+        )
+    }
+
     fun toCreateMap(uid: String): Map<String, Any> = buildBaseMap(uid) + mapOf(
         "userId" to uid,
         "createdAt" to FieldValue.serverTimestamp(),
@@ -428,12 +460,18 @@ data class MediaItem(
         val safeWatchedEps = episodesWatched.coerceIn(0L, 10000L)
         val safeCurrEp = currentEpisode.coerceIn(0L, 10000L)
         val safeYear = if (releaseYear <= 0L) 0L else releaseYear.coerceIn(1880L, 2040L)
+        val safePoster = TmdbImageUrl.normalizeForStorage(posterUrl).let { norm ->
+            if (norm.startsWith("data:image/", ignoreCase = true) && norm.length > 1000) "" else norm.take(1000)
+        }
+        val safeBackdrop = TmdbImageUrl.normalizeForStorage(backdropUrl).let { norm ->
+            if (norm.startsWith("data:image/", ignoreCase = true) && norm.length > 1000) "" else norm.take(1000)
+        }
         return mapOf(
             "userId" to uid,
             "title" to title.trim().ifBlank { "Untitled" }.take(160),
             "mediaCategory" to safeCat.name,
-            "posterUrl" to posterUrl.trim().take(1000),
-            "backdropUrl" to backdropUrl.trim().take(1000),
+            "posterUrl" to safePoster,
+            "backdropUrl" to safeBackdrop,
             "genre" to normalizeGenres(genre).take(160),
             "language" to language.trim().take(60),
             "releaseYear" to safeYear,

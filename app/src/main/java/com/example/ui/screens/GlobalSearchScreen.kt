@@ -35,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.MediaCategory
 import com.example.data.model.MediaItem
 import com.example.data.model.WatchStatus
+import com.example.data.tmdb.TmdbImageContext
 import com.example.ui.components.FloatingBottomBarClearance
 import com.example.ui.components.GlassIconButton
 import com.example.ui.components.HorizontalScrollFadeBox
@@ -77,6 +79,7 @@ import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonPink
 import com.example.ui.theme.NeonPurple
 import com.example.ui.theme.ThemePreferences
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -98,6 +101,15 @@ fun GlobalSearchScreen(
     val radii = LocalZenixRadii.current
 
     var query by remember { mutableStateOf("") }
+    var debouncedQuery by remember { mutableStateOf("") }
+    LaunchedEffect(query) {
+        if (query.isBlank()) {
+            debouncedQuery = ""
+        } else {
+            delay(200L)
+            debouncedQuery = query
+        }
+    }
     var selectedCategory by remember(initialCategory) { mutableStateOf<MediaCategory?>(initialCategory) }
     var watchlistOnly by remember(initialWatchlistOnly) { mutableStateOf(initialWatchlistOnly) }
     var favouritesOnly by remember { mutableStateOf(false) }
@@ -107,8 +119,8 @@ fun GlobalSearchScreen(
 
     BackHandler(onBack = onBack)
 
-    val results = remember(allItems, query, selectedCategory, watchlistOnly, favouritesOnly, watchingOnly) {
-        val q = query.trim().lowercase()
+    val results = remember(allItems, debouncedQuery, selectedCategory, watchlistOnly, favouritesOnly, watchingOnly) {
+        val q = debouncedQuery.trim().lowercase()
         allItems.filter { item ->
             val matchesCat = selectedCategory == null || item.categoryEnum == selectedCategory
             val matchesWatchlist = !watchlistOnly || item.watchlistItem || item.statusEnum == WatchStatus.PLAN_TO_WATCH
@@ -371,6 +383,9 @@ fun GlobalSearchScreen(
                                     posterUrl = item.posterUrl,
                                     title = item.title,
                                     category = item.categoryEnum,
+                                    imageContext = TmdbImageContext.LIST_THUMB,
+                                    highPriority = idx < 4,
+                                    screenTag = "search",
                                     modifier = Modifier.size(width = 52.dp, height = 74.dp)
                                 )
                                 Column(

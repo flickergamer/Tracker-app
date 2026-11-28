@@ -1,5 +1,6 @@
 package com.example.ui.viewmodel
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -15,6 +16,7 @@ import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.WatchStatus
 import com.example.data.tmdb.TmdbMultiResult
+import com.example.data.tmdb.TmdbPreferences
 import com.example.data.tmdb.TmdbPrefillResult
 import com.example.data.tmdb.TmdbRepository
 import com.google.firebase.Timestamp
@@ -31,6 +33,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -68,6 +71,7 @@ class AfterglowViewModel(
     private val tmdbRepository = TmdbRepository()
     private val syncTrigger = MutableStateFlow(0)
     private var migratedOnce = false
+    private val attemptedEnrichmentIds = mutableSetOf<String>()
 
     private val _events = MutableSharedFlow<AfterglowUiEvent>(extraBufferCapacity = 12)
     val events = _events.asSharedFlow()
@@ -75,110 +79,162 @@ class AfterglowViewModel(
     private val _cloudSyncUiState = MutableStateFlow(CloudSyncUiState())
     val cloudSyncUiState: StateFlow<CloudSyncUiState> = _cloudSyncUiState.asStateFlow()
 
+    private val _localCachedItems = MutableStateFlow<List<MediaItem>?>(null)
+    private val _localCachedProfile = MutableStateFlow<UserProfile?>(null)
+    private val _localCachedQuotes = MutableStateFlow<List<QuoteItem>?>(null)
+
+    private val _isInitialCloudSyncing = MutableStateFlow(true)
+    val isInitialCloudSyncing: StateFlow<Boolean> = _isInitialCloudSyncing.asStateFlow()
+
+    private val _enrichingItemIds = MutableStateFlow<Set<String>>(emptySet())
+    val enrichingItemIds: StateFlow<Set<String>> = _enrichingItemIds.asStateFlow()
+
     init {
-        viewModelScope.launch {
-            repository.ensureUserProfile(currentUserId, defaultDisplayName)
-        }
         cloudBackupStore?.let { store ->
+            viewModelScope.launch {
+                val cached = store.loadLocalSnapshot(currentUserId)
+                if (cached != null) {
+                    _localCachedProfile.value = cached.profile
+                    _localCachedItems.value = cached.mediaItems
+                    _localCachedQuotes.value = cached.quotes
+                }
+            }
             viewModelScope.launch {
                 store.observeLastSyncedAt(currentUserId).collect { ts ->
                     _cloudSyncUiState.update { it.copy(lastSyncedAtMillis = ts) }
                 }
             }
         }
+        viewModelScope.launch {
+            repository.ensureUserProfile(currentUserId, defaultDisplayName)
+        }
     }
 
     fun retrySync() {
+        _isInitialCloudSyncing.value = true
         syncTrigger.value += 1
         viewModelScope.launch {
             repository.ensureUserProfile(currentUserId, defaultDisplayName)
         }
     }
 
-    val profileState: StateFlow<UiState<UserProfile>> = syncTrigger
-        .flatMapLatest {
-            repository.observeProfile(currentUserId)
-                .map<UserProfile?, UiState<UserProfile>> { profile ->
-                    UiState.Success(
-                        profile ?: UserProfile(
-                            userId = currentUserId,
-                            displayName = defaultDisplayName?.takeIf { it.isNotBlank() } ?: "Cinephile"
-                        )
+    private val remoteProfileFlow = syncTrigger.flatMapLatest {
+        repository.observeProfile(currentUserId)
+            .map<UserProfile?, UiState<UserProfile>?> { profile ->
+                UiState.Success(
+                    profile ?: UserProfile(
+                        userId = currentUserId,
+                        displayName = defaultDisplayName?.takeIf { it.isNotBlank() } ?: "Cinephile"
                     )
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val rootError = firestoreError ?: error
-                    Log.w(TAG, "Error observing profile", rootError)
-                    emit(UiState.Error(rootError.message ?: "Failed to load profile"))
-                }
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = UiState.Loading
-        )
+                )
+            }
+            .onStart { emit(null) }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val rootError = firestoreError ?: error
+                Log.w(TAG, "Error observing profile", rootError)
+                emit(UiState.Error(rootError.message ?: "Failed to load profile"))
+            }
+    }
 
-    val mediaItemsState: StateFlow<UiState<List<MediaItem>>> = syncTrigger
-        .flatMapLatest {
-            repository.observeMediaItems(currentUserId)
-                .map<List<MediaItem>, UiState<List<MediaItem>>> { items ->
-                    if (!migratedOnce && items.isNotEmpty()) {
-                        migratedOnce = true
-                        viewModelScope.launch {
-                            repository.migrateLegacyNormalization(currentUserId, items)
-                        }
+    val profileState: StateFlow<UiState<UserProfile>> = combine(
+        remoteProfileFlow,
+        _localCachedProfile
+    ) { remote, cached ->
+        remote ?: cached?.let { UiState.Success(it) } ?: UiState.Loading
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = UiState.Loading
+    )
+
+    private val remoteMediaFlow = syncTrigger.flatMapLatest {
+        repository.observeMediaItems(currentUserId)
+            .map<List<MediaItem>, UiState<List<MediaItem>>?> { items ->
+                _isInitialCloudSyncing.value = false
+                if (!migratedOnce && items.isNotEmpty()) {
+                    migratedOnce = true
+                    viewModelScope.launch {
+                        repository.migrateLegacyNormalization(currentUserId, items)
                     }
-                    val sorted = items.sortedByDescending { it.updatedAt ?: it.createdAt ?: Timestamp(0, 0) }
-                    cloudBackupStore?.let { store ->
-                        viewModelScope.launch {
-                            val currentProfile = (profileState.value as? UiState.Success)?.data
-                            val currentQuotes = (quotesState.value as? UiState.Success)?.data ?: emptyList()
-                            store.saveLocalSnapshot(currentUserId, currentProfile, sorted, currentQuotes)
-                        }
-                    }
-                    UiState.Success(sorted)
                 }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val rootError = firestoreError ?: error
-                    Log.w(TAG, "Error observing media items", rootError)
+                val sorted = items.sortedByDescending { it.updatedAt ?: it.createdAt ?: Timestamp(0, 0) }
+                _localCachedItems.value = sorted
+                cloudBackupStore?.let { store ->
+                    viewModelScope.launch {
+                        val currentProfile = (profileState.value as? UiState.Success)?.data
+                        val currentQuotes = (quotesState.value as? UiState.Success)?.data ?: emptyList()
+                        store.saveLocalSnapshot(currentUserId, currentProfile, sorted, currentQuotes)
+                    }
+                }
+                UiState.Success(sorted)
+            }
+            .onStart { emit(null) }
+            .catch { error ->
+                _isInitialCloudSyncing.value = false
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val rootError = firestoreError ?: error
+                Log.w(TAG, "Error observing media items", rootError)
+                val cached = _localCachedItems.value
+                if (cached != null) {
+                    emit(UiState.Success(cached))
+                } else {
                     emit(UiState.Error(rootError.message ?: "Failed to load library"))
                 }
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = UiState.Loading
-        )
+            }
+    }
 
-    val quotesState: StateFlow<UiState<List<QuoteItem>>> = syncTrigger
-        .flatMapLatest {
-            repository.observeQuotes(currentUserId)
-                .map<List<QuoteItem>, UiState<List<QuoteItem>>> { quotes ->
-                    UiState.Success(quotes.sortedByDescending { it.createdAt ?: Timestamp(0, 0) })
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val rootError = firestoreError ?: error
-                    Log.w(TAG, "Error observing quotes", rootError)
+    val mediaItemsState: StateFlow<UiState<List<MediaItem>>> = combine(
+        remoteMediaFlow,
+        _localCachedItems
+    ) { remote, cached ->
+        remote ?: cached?.let { UiState.Success(it) } ?: UiState.Loading
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = UiState.Loading
+    )
+
+    private val remoteQuotesFlow = syncTrigger.flatMapLatest {
+        repository.observeQuotes(currentUserId)
+            .map<List<QuoteItem>, UiState<List<QuoteItem>>?> { quotes ->
+                val sorted = quotes.sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                _localCachedQuotes.value = sorted
+                UiState.Success(sorted)
+            }
+            .onStart { emit(null) }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val rootError = firestoreError ?: error
+                Log.w(TAG, "Error observing quotes", rootError)
+                val cached = _localCachedQuotes.value
+                if (cached != null) {
+                    emit(UiState.Success(cached))
+                } else {
                     emit(UiState.Error(rootError.message ?: "Failed to load quotes"))
                 }
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = UiState.Loading
-        )
+            }
+    }
+
+    val quotesState: StateFlow<UiState<List<QuoteItem>>> = combine(
+        remoteQuotesFlow,
+        _localCachedQuotes
+    ) { remote, cached ->
+        remote ?: cached?.let { UiState.Success(it) } ?: UiState.Loading
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = UiState.Loading
+    )
 
     val dashboardStats: StateFlow<DashboardStats> = mediaItemsState
         .map { state ->
@@ -564,6 +620,44 @@ class AfterglowViewModel(
 
     suspend fun fetchTmdbDetails(apiKey: String, item: TmdbMultiResult): Result<TmdbPrefillResult> =
         tmdbRepository.fetchDetails(apiKey, item)
+
+    fun enrichItemDetailsIfNeeded(context: Context, item: MediaItem, isOnline: Boolean) {
+        if (!isOnline || item.id.isBlank()) return
+        val needsEnrichment = item.synopsis.isBlank() ||
+            item.mainCast.isBlank() ||
+            item.trailerLink.isBlank() ||
+            item.backdropUrl.isBlank()
+        if (!needsEnrichment) return
+        if (!attemptedEnrichmentIds.add(item.id)) return
+
+        viewModelScope.launch {
+            _enrichingItemIds.update { it + item.id }
+            try {
+                val apiKey = TmdbPreferences.resolveEffectiveKey(context.applicationContext)
+                if (apiKey.isBlank()) return@launch
+                val prefill = tmdbRepository.fetchExtrasForTitle(
+                    apiKey = apiKey,
+                    title = item.title,
+                    category = item.categoryEnum,
+                    releaseYear = item.releaseYear
+                ).getOrNull() ?: return@launch
+
+                val enriched = item.mergeMissingTmdbExtras(prefill)
+                if (enriched != item) {
+                    _localCachedItems.update { list ->
+                        list?.map { if (it.id == enriched.id) enriched else it }
+                    }
+                    repository.updateMediaItem(currentUserId, enriched)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.w(TAG, "Background detail enrichment skipped for ${item.title}", e)
+            } finally {
+                _enrichingItemIds.update { it - item.id }
+            }
+        }
+    }
 
     private fun computeDashboardStats(items: List<MediaItem>): DashboardStats {
         if (items.isEmpty()) return DashboardStats()

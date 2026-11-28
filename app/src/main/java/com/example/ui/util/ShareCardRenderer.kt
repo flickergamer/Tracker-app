@@ -20,11 +20,13 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.core.content.FileProvider
-import coil.ImageLoader
+import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.example.data.model.MediaItem
 import com.example.data.model.formatWatchTime
+import com.example.data.tmdb.TmdbImageContext
+import com.example.data.tmdb.TmdbImageUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -42,15 +44,15 @@ data class YearReviewSlideData(
 object ShareCardRenderer {
 
     suspend fun loadPosterBitmap(context: Context, url: String): Bitmap? = withContext(Dispatchers.IO) {
-        if (url.isBlank()) return@withContext null
+        val resolved = TmdbImageUrl.buildUrl(url, TmdbImageContext.DETAIL_POSTER)
+        if (resolved.isBlank()) return@withContext null
         runCatching {
-            val loader = ImageLoader(context)
             val request = ImageRequest.Builder(context)
-                .data(url)
+                .data(resolved)
                 .allowHardware(false)
                 .size(480, 720)
                 .build()
-            val result = loader.execute(request)
+            val result = context.imageLoader.execute(request)
             val drawable = (result as? SuccessResult)?.drawable
             (drawable as? BitmapDrawable)?.bitmap
         }.getOrNull()

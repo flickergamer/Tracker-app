@@ -22,16 +22,22 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -55,6 +61,7 @@ import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -65,6 +72,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -278,6 +286,18 @@ fun MediaLibraryScreen(
                 }.thenBy { it.title.lowercase() }
             )
         }
+    }
+
+    var displayLimit by remember(
+        mode,
+        selectedStatus,
+        selectedGenre,
+        selectedPlatform,
+        minRating,
+        sortOption
+    ) { mutableIntStateOf(60) }
+    val visibleItems = remember(filteredItems, displayLimit) {
+        if (filteredItems.size > displayLimit) filteredItems.take(displayLimit) else filteredItems
     }
 
     LaunchedEffect(filteredItems.isEmpty(), isSelectionMode) {
@@ -689,7 +709,7 @@ fun MediaLibraryScreen(
                         horizontalArrangement = Arrangement.spacedBy(spacing.space3),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        itemsIndexed(filteredItems, key = { _, item -> item.id }) { idx, movie ->
+                        itemsIndexed(visibleItems, key = { _, item -> item.id }) { idx, movie ->
                             StaggeredFadeItem(index = idx) {
                                 MediaGridCard(
                                     item = movie,
@@ -701,8 +721,27 @@ fun MediaLibraryScreen(
                                     onEdit = { onEdit(movie) },
                                     onLongClick = { toggleSelection(movie.id) },
                                     isSelectionMode = isSelectionMode,
-                                    isSelected = movie.id in selectedIds
+                                    isSelected = movie.id in selectedIds,
+                                    highPriority = idx < 4,
+                                    screenTag = "library_${mode.storageKey}"
                                 )
+                            }
+                        }
+                        if (filteredItems.size > visibleItems.size) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = spacing.space2),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    GlassSecondaryButton(
+                                        onClick = { displayLimit += 60 },
+                                        accentBorderColor = modeNeon
+                                    ) {
+                                        Text("Load more (${filteredItems.size - visibleItems.size} more)")
+                                    }
+                                }
                             }
                         }
                     }
@@ -716,7 +755,7 @@ fun MediaLibraryScreen(
                         verticalArrangement = Arrangement.spacedBy(spacing.space4),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        itemsIndexed(filteredItems, key = { _, item -> item.id }) { idx, series ->
+                        itemsIndexed(visibleItems, key = { _, item -> item.id }) { idx, series ->
                             StaggeredFadeItem(index = idx) {
                                 SeriesProgressCard(
                                     item = series,
@@ -729,8 +768,27 @@ fun MediaLibraryScreen(
                                     onEdit = { onEdit(series) },
                                     onLongClick = { toggleSelection(series.id) },
                                     isSelectionMode = isSelectionMode,
-                                    isSelected = series.id in selectedIds
+                                    isSelected = series.id in selectedIds,
+                                    highPriority = idx < 4,
+                                    screenTag = "library_${mode.storageKey}"
                                 )
+                            }
+                        }
+                        if (filteredItems.size > visibleItems.size) {
+                            item {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = spacing.space2),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    GlassSecondaryButton(
+                                        onClick = { displayLimit += 60 },
+                                        accentBorderColor = modeNeon
+                                    ) {
+                                        Text("Load more (${filteredItems.size - visibleItems.size} more)")
+                                    }
+                                }
                             }
                         }
                     }
@@ -949,28 +1007,32 @@ private fun LibraryFilterBottomSheet(
         sheetState = sheetState,
         containerColor = tokens.dialogBackground,
         contentColor = tokens.textPrimary,
+        contentWindowInsets = { WindowInsets(0) },
         shape = RoundedCornerShape(topStart = radii.lg, topEnd = radii.lg)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = spacing.space4)
-                .padding(bottom = spacing.space4),
-            verticalArrangement = Arrangement.spacedBy(spacing.space4)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Fixed header
             Text(
                 text = "Filter & Sort",
                 style = MaterialTheme.typography.headlineMedium,
                 color = tokens.textPrimary,
-                modifier = Modifier.zenixHeading()
+                modifier = Modifier
+                    .padding(horizontal = spacing.space4, vertical = spacing.space2)
+                    .zenixHeading()
             )
+            HorizontalDivider(thickness = 0.5.dp, color = tokens.outlineSubtle)
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    .padding(
+                        start = spacing.space4,
+                        end = spacing.space4,
+                        top = spacing.space3,
+                        bottom = 16.dp
+                    ),
                 verticalArrangement = Arrangement.spacedBy(spacing.space4)
             ) {
                 // Sort by
@@ -1088,9 +1150,16 @@ private fun LibraryFilterBottomSheet(
                 }
             }
 
+            // Pinned action bar (always fully visible above nav bar / IME)
+            HorizontalDivider(thickness = 0.5.dp, color = tokens.outlineSubtle)
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(spacing.space3)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(tokens.dialogBackground)
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 GlassSecondaryButton(
                     onClick = {
@@ -1102,6 +1171,7 @@ private fun LibraryFilterBottomSheet(
                     cornerRadius = radii.md,
                     modifier = Modifier
                         .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
                         .testTag("filter_sheet_reset_button")
                 ) {
                     Text("Reset", fontWeight = FontWeight.SemiBold)
@@ -1111,7 +1181,8 @@ private fun LibraryFilterBottomSheet(
                     accentColor = tokens.primaryAccent,
                     cornerRadius = radii.md,
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(2f)
+                        .defaultMinSize(minHeight = 48.dp)
                         .testTag("filter_sheet_apply_button")
                 ) {
                     Text("Apply", fontWeight = FontWeight.Bold)

@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.HorizontalDivider
@@ -38,7 +41,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +64,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.R
 import com.example.data.model.MediaCategory
@@ -64,6 +72,9 @@ import com.example.data.model.MediaItem
 import com.example.data.model.WatchStatus
 import com.example.data.model.WatchlistPriority
 import com.example.data.model.formatWatchTime
+import com.example.data.tmdb.TmdbImageContext
+import com.example.data.tmdb.TmdbImageUrl
+import com.example.data.tmdb.ZenixPerfLogger
 import com.example.ui.theme.AmoledCard
 import com.example.ui.theme.AmoledOutline
 import com.example.ui.theme.AppThemeMode
@@ -106,13 +117,27 @@ fun PosterArtwork(
     posterUrl: String,
     title: String,
     category: MediaCategory,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    imageContext: TmdbImageContext = TmdbImageContext.GRID_CARD,
+    highPriority: Boolean = false,
+    screenTag: String = "poster"
 ) {
     val context = LocalContext.current
     val tokens = LocalZenixTokens.current
     val radii = LocalZenixRadii.current
     val reducedMotion = LocalReducedMotion.current
     val accent = themedCategoryColor(category)
+    var retryTick by remember(posterUrl, imageContext) { mutableIntStateOf(0) }
+    val resolvedUrl = remember(posterUrl, imageContext) {
+        TmdbImageUrl.buildUrl(posterUrl, imageContext)
+    }
+
+    LaunchedEffect(resolvedUrl, retryTick) {
+        if (resolvedUrl.isNotBlank()) {
+            ZenixPerfLogger.recordImageRequest(screenTag, resolvedUrl, highPriority)
+        }
+    }
+
     val fallbackBrush = when (tokens.mode) {
         AppThemeMode.NEON_GLOSSY -> Brush.linearGradient(
             colors = listOf(
@@ -141,17 +166,26 @@ fun PosterArtwork(
             .border(1.dp, borderColor, RoundedCornerShape(radii.md)),
         contentAlignment = Alignment.Center
     ) {
-        if (posterUrl.isNotBlank()) {
+        if (resolvedUrl.isNotBlank()) {
             SubcomposeAsyncImage(
                 model = ImageRequest.Builder(context)
-                    .data(posterUrl)
-                    .crossfade(!reducedMotion)
+                    .data(resolvedUrl)
+                    .setParameter("retry", retryTick)
+                    .crossfade(if (reducedMotion) 0 else 200)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
                     .build(),
                 contentDescription = "$title poster",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
-                loading = { PosterPlaceholder(title, category) },
-                error = { PosterPlaceholder(title, category) }
+                loading = { ZenixShimmerBox(modifier = Modifier.fillMaxSize(), cornerRadius = radii.md) },
+                error = {
+                    PosterErrorRetryFallback(
+                        title = title,
+                        category = category,
+                        onRetry = { retryTick += 1 }
+                    )
+                }
             )
         } else {
             PosterPlaceholder(title, category)
@@ -185,6 +219,66 @@ private fun PosterPlaceholder(title: String, category: MediaCategory) {
             maxLines = 3,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+private fun PosterErrorRetryFallback(
+    title: String,
+    category: MediaCategory,
+    onRetry: () -> Unit
+) {
+    val tokens = LocalZenixTokens.current
+    val accent = themedCategoryColor(category)
+    val pillShape = RoundedCornerShape(50)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = if (category == MediaCategory.MOVIE) Icons.Rounded.Movie else Icons.Rounded.Tv,
+            contentDescription = null,
+            tint = accent.copy(alpha = 0.85f),
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelSmall,
+            color = tokens.textPrimary.copy(alpha = 0.88f),
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier
+                .defaultMinSize(minWidth = 48.dp, minHeight = 32.dp)
+                .clip(pillShape)
+                .background(Color.White.copy(alpha = 0.12f))
+                .border(0.75.dp, accent.copy(alpha = 0.55f), pillShape)
+                .clickable(role = Role.Button, onClick = onRetry)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Refresh,
+                contentDescription = "Retry loading $title poster",
+                tint = accent,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = "Retry",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.textPrimary,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -343,6 +437,8 @@ fun MediaGridCard(
     onLongClick: (() -> Unit)? = null,
     isSelectionMode: Boolean = false,
     isSelected: Boolean = false,
+    highPriority: Boolean = false,
+    screenTag: String = "grid",
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalZenixTokens.current
@@ -381,12 +477,15 @@ fun MediaGridCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (compact) 150.dp else 185.dp)
+                .aspectRatio(if (compact) 0.78f else 2f / 3f)
         ) {
             PosterArtwork(
                 posterUrl = item.posterUrl,
                 title = item.title,
                 category = item.categoryEnum,
+                imageContext = TmdbImageContext.GRID_CARD,
+                highPriority = highPriority,
+                screenTag = screenTag,
                 modifier = Modifier.fillMaxSize()
             )
             if (isSelectionMode) {
@@ -526,6 +625,8 @@ fun SeriesProgressCard(
     onLongClick: (() -> Unit)? = null,
     isSelectionMode: Boolean = false,
     isSelected: Boolean = false,
+    highPriority: Boolean = false,
+    screenTag: String = "series",
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalZenixTokens.current
@@ -570,9 +671,12 @@ fun SeriesProgressCard(
                 posterUrl = item.posterUrl,
                 title = item.title,
                 category = item.categoryEnum,
+                imageContext = TmdbImageContext.GRID_CARD,
+                highPriority = highPriority,
+                screenTag = screenTag,
                 modifier = Modifier
                     .width(74.dp)
-                    .height(106.dp)
+                    .aspectRatio(2f / 3f)
             )
             Column(modifier = Modifier.weight(1f)) {
                 Row(
@@ -752,104 +856,124 @@ fun MovieTableView(
         AppThemeMode.AMOLED_BLACK -> AmoledCard
     }
 
+    var displayLimit by remember(movies) { mutableIntStateOf(60) }
+    val visibleMovies = remember(movies, displayLimit) { movies.take(displayLimit) }
+
     NeonGlassCard(
         modifier = modifier.fillMaxWidth(),
         accentColor = accentColor,
         cornerRadius = 24.dp,
         contentPadding = PaddingValues(0.dp)
     ) {
-        Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            Row(
-                modifier = Modifier
-                    .background(headerBg)
-                    .padding(horizontal = 16.dp, vertical = 13.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TableHeaderCell("Title", 170)
-                TableHeaderCell("Year", 60)
-                TableHeaderCell("Genre", 130)
-                TableHeaderCell("Platform", 100)
-                TableHeaderCell("Status", 125)
-                TableHeaderCell("Personal", 75)
-                TableHeaderCell("IMDb", 65)
-                TableHeaderCell("Runtime", 75)
-                TableHeaderCell("Actions", 96)
-            }
-            HorizontalDivider(color = tokens.outlineSubtle)
-            movies.forEach { movie ->
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
                 Row(
                     modifier = Modifier
-                        .clickable { onSelect(movie) }
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .background(headerBg)
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = movie.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = tokens.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.width(170.dp)
-                    )
-                    Text(
-                        text = movie.formattedYearOrBlank().ifBlank { "—" },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = tokens.textSecondary,
-                        modifier = Modifier.width(60.dp)
-                    )
-                    Text(
-                        text = movie.normalizedGenre.ifBlank { "—" },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tokens.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.width(130.dp)
-                    )
-                    Text(
-                        text = movie.normalizedPlatform.ifBlank { "—" },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tokens.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.width(100.dp)
-                    )
-                    Box(modifier = Modifier.width(125.dp)) {
-                        StatusPill(status = movie.statusEnum)
+                    TableHeaderCell("Title", 170)
+                    TableHeaderCell("Year", 60)
+                    TableHeaderCell("Genre", 130)
+                    TableHeaderCell("Platform", 100)
+                    TableHeaderCell("Status", 125)
+                    TableHeaderCell("Personal", 75)
+                    TableHeaderCell("IMDb", 65)
+                    TableHeaderCell("Runtime", 75)
+                    TableHeaderCell("Actions", 96)
+                }
+                HorizontalDivider(color = tokens.outlineSubtle)
+                visibleMovies.forEach { movie ->
+                    Row(
+                        modifier = Modifier
+                            .clickable { onSelect(movie) }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = movie.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = tokens.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.width(170.dp)
+                        )
+                        Text(
+                            text = movie.formattedYearOrBlank().ifBlank { "—" },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = tokens.textSecondary,
+                            modifier = Modifier.width(60.dp)
+                        )
+                        Text(
+                            text = movie.normalizedGenre.ifBlank { "—" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.width(130.dp)
+                        )
+                        Text(
+                            text = movie.normalizedPlatform.ifBlank { "—" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.width(100.dp)
+                        )
+                        Box(modifier = Modifier.width(125.dp)) {
+                            StatusPill(status = movie.statusEnum)
+                        }
+                        Text(
+                            text = if (movie.personalRating > 0) String.format(Locale.US, "%.1f", movie.personalRating) else "—",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = tokens.ratingGold,
+                            modifier = Modifier.width(75.dp)
+                        )
+                        Text(
+                            text = if (movie.imdbRating > 0) String.format(Locale.US, "%.1f", movie.imdbRating) else "—",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = tokens.textSecondary,
+                            modifier = Modifier.width(65.dp)
+                        )
+                        Text(
+                            text = if (movie.categoryEnum.isEpisodic) {
+                                "${movie.episodesWatched}/${movie.totalEpisodes} ep"
+                            } else if (movie.runtimeMinutes > 0L) {
+                                formatWatchTime(movie.runtimeMinutes)
+                            } else "—",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = tokens.textSecondary,
+                            modifier = Modifier.width(75.dp)
+                        )
+                        Row(modifier = Modifier.width(96.dp)) {
+                            IconButton(onClick = { onEdit(movie) }) {
+                                Icon(Icons.Rounded.Edit, contentDescription = "Edit ${movie.title}", tint = tokens.tertiaryAccent)
+                            }
+                            IconButton(onClick = { onDelete(movie) }) {
+                                Icon(Icons.Rounded.Delete, contentDescription = "Delete ${movie.title}", tint = tokens.dangerAccent)
+                            }
+                        }
                     }
-                    Text(
-                        text = if (movie.personalRating > 0) String.format(Locale.US, "%.1f", movie.personalRating) else "—",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = tokens.ratingGold,
-                        modifier = Modifier.width(75.dp)
-                    )
-                    Text(
-                        text = if (movie.imdbRating > 0) String.format(Locale.US, "%.1f", movie.imdbRating) else "—",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = tokens.textSecondary,
-                        modifier = Modifier.width(65.dp)
-                    )
-                    Text(
-                        text = if (movie.categoryEnum.isEpisodic) {
-                            "${movie.episodesWatched}/${movie.totalEpisodes} ep"
-                        } else if (movie.runtimeMinutes > 0L) {
-                            formatWatchTime(movie.runtimeMinutes)
-                        } else "—",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = tokens.textSecondary,
-                        modifier = Modifier.width(75.dp)
-                    )
-                    Row(modifier = Modifier.width(96.dp)) {
-                        IconButton(onClick = { onEdit(movie) }) {
-                            Icon(Icons.Rounded.Edit, contentDescription = "Edit ${movie.title}", tint = tokens.tertiaryAccent)
-                        }
-                        IconButton(onClick = { onDelete(movie) }) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "Delete ${movie.title}", tint = tokens.dangerAccent)
-                        }
+                    HorizontalDivider(color = tokens.outlineSubtle.copy(alpha = 0.6f))
+                }
+            }
+            if (movies.size > visibleMovies.size) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    GlassSecondaryButton(
+                        onClick = { displayLimit += 60 },
+                        accentBorderColor = accentColor
+                    ) {
+                        Text("Load more (${movies.size - visibleMovies.size} remaining)")
                     }
                 }
-                HorizontalDivider(color = tokens.outlineSubtle.copy(alpha = 0.6f))
             }
         }
     }

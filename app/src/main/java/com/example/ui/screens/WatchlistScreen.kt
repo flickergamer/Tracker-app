@@ -52,6 +52,7 @@ import com.example.data.model.MediaItem
 import com.example.data.model.WatchStatus
 import com.example.data.model.WatchlistPriority
 import com.example.data.model.formatWatchTime
+import com.example.data.tmdb.TmdbImageContext
 import com.example.ui.components.FloatingBottomBarClearance
 import com.example.ui.components.GlassIconButton
 import com.example.ui.components.GlassSecondaryButton
@@ -294,6 +295,9 @@ fun WatchlistScreen(
                                         posterUrl = item.posterUrl,
                                         title = item.title,
                                         category = item.categoryEnum,
+                                        imageContext = TmdbImageContext.LIST_THUMB,
+                                        highPriority = idx < 4,
+                                        screenTag = "watchlist",
                                         modifier = Modifier.size(width = 68.dp, height = 98.dp)
                                     )
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.space1)) {

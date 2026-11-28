@@ -10,6 +10,7 @@ import com.example.data.model.WatchStatus
 import com.example.data.model.WatchlistPriority
 import com.example.data.model.normalizeGenres
 import com.example.data.model.normalizePlatform
+import com.example.data.tmdb.TmdbImageUrl
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -53,8 +54,8 @@ object LibrarySerializer {
                     put("updatedAtMillis", item.updatedAt?.toDate()?.time ?: 0L)
                     put("title", item.title)
                     put("mediaCategory", item.mediaCategory)
-                    put("posterUrl", item.posterUrl)
-                    put("backdropUrl", item.backdropUrl)
+                    put("posterUrl", TmdbImageUrl.normalizeForStorage(item.posterUrl))
+                    put("backdropUrl", TmdbImageUrl.normalizeForStorage(item.backdropUrl))
                     put("genre", normalizeGenres(item.genre))
                     put("language", item.language)
                     put("releaseYear", item.releaseYear)
@@ -169,8 +170,8 @@ object LibrarySerializer {
                     id = obj.optString("id", ""),
                     title = title.take(160),
                     mediaCategory = MediaCategory.fromRaw(obj.optString("mediaCategory")).name,
-                    posterUrl = obj.optString("posterUrl", ""),
-                    backdropUrl = obj.optString("backdropUrl", "").take(1000),
+                    posterUrl = TmdbImageUrl.normalizeForStorage(obj.optString("posterUrl", "")),
+                    backdropUrl = TmdbImageUrl.normalizeForStorage(obj.optString("backdropUrl", "")).take(1000),
                     genre = normalizeGenres(obj.optString("genre", "")),
                     language = obj.optString("language", ""),
                     releaseYear = safeYear,

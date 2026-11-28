@@ -47,6 +47,7 @@ import com.example.data.model.MediaItem
 import com.example.data.model.UserProfile
 import com.example.data.model.WatchStatus
 import com.example.data.model.formatWatchTime
+import com.example.data.tmdb.TmdbImageContext
 import com.example.ui.components.FloatingBottomBarClearance
 import com.example.ui.components.GlassSecondaryButton
 import com.example.ui.components.LiquidGlassHeroCard
@@ -182,6 +183,9 @@ fun DashboardScreen(
                             posterUrl = spotlightItem.posterUrl,
                             title = spotlightItem.title,
                             category = spotlightItem.categoryEnum,
+                            imageContext = TmdbImageContext.GRID_CARD,
+                            highPriority = true,
+                            screenTag = "dashboard_spotlight",
                             modifier = Modifier.size(width = 84.dp, height = 122.dp)
                         )
                         Column(
@@ -513,6 +517,9 @@ fun DashboardScreen(
                                             posterUrl = item.posterUrl,
                                             title = item.title,
                                             category = item.categoryEnum,
+                                            imageContext = TmdbImageContext.LIST_THUMB,
+                                            highPriority = idx < 4,
+                                            screenTag = "dashboard_top_rated",
                                             modifier = Modifier.size(width = 46.dp, height = 64.dp)
                                         )
                                         Column(modifier = Modifier.weight(1f)) {
@@ -636,6 +643,9 @@ private fun RecentPosterCard(
                 posterUrl = item.posterUrl,
                 title = item.title,
                 category = item.categoryEnum,
+                imageContext = TmdbImageContext.GRID_CARD,
+                highPriority = true,
+                screenTag = "dashboard_recent",
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(142.dp)
