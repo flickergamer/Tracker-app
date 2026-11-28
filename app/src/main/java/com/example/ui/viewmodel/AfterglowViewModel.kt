@@ -22,6 +22,7 @@ import com.example.data.tmdb.TmdbMultiResult
 import com.example.data.tmdb.TmdbPreferences
 import com.example.data.tmdb.TmdbPrefillResult
 import com.example.data.tmdb.TmdbRepository
+import com.example.ui.theme.ThemePreferences
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -74,6 +75,7 @@ class AfterglowViewModel(
     private val tmdbRepository = TmdbRepository()
     private val syncTrigger = MutableStateFlow(0)
     private var migratedOnce = false
+    private var kDramaMigrationAttempted = false
     private val attemptedEnrichmentIds = mutableSetOf<String>()
 
     private val _events = MutableSharedFlow<AfterglowUiEvent>(extraBufferCapacity = 12)
@@ -118,6 +120,25 @@ class AfterglowViewModel(
         syncTrigger.value += 1
         viewModelScope.launch {
             repository.ensureUserProfile(currentUserId, defaultDisplayName)
+        }
+    }
+
+    fun runKDramaMigrationIfNeeded(context: Context) {
+        if (kDramaMigrationAttempted) return
+        kDramaMigrationAttempted = true
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            if (ThemePreferences.isKDramaMigrated(appContext, currentUserId)) return@launch
+            repository.migrateKDramaToSeries(currentUserId)
+                .onSuccess { count ->
+                    ThemePreferences.markKDramaMigrated(appContext, currentUserId)
+                    if (count > 0) {
+                        Log.i(TAG, "Migrated $count K-Drama docs to Series for $currentUserId")
+                    }
+                }
+                .onFailure { err ->
+                    Log.w(TAG, "K-Drama migration failed; will retry on next app start", err)
+                }
         }
     }
 

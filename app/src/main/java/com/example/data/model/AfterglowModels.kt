@@ -13,15 +13,16 @@ import kotlin.math.roundToInt
 enum class MediaCategory(val label: String) {
     MOVIE("Movie"),
     WEB_SERIES("Web Series"),
-    ANIME("Anime"),
-    K_DRAMA("K-Drama");
+    ANIME("Anime");
 
     val isEpisodic: Boolean
         get() = this != MOVIE
 
     companion object {
-        fun fromRaw(raw: String?): MediaCategory =
-            entries.firstOrNull { it.name == raw } ?: MOVIE
+        fun fromRaw(raw: String?): MediaCategory = when (raw) {
+            "K_DRAMA" -> WEB_SERIES
+            else -> entries.firstOrNull { it.name == raw } ?: MOVIE
+        }
     }
 }
 
@@ -568,11 +569,9 @@ data class DashboardStats(
     val totalMovies: Int = 0,
     val totalWebSeries: Int = 0,
     val totalAnime: Int = 0,
-    val totalKDrama: Int = 0,
     val completedMovies: Int = 0,
     val completedWebSeries: Int = 0,
     val completedAnime: Int = 0,
-    val completedKDrama: Int = 0,
     val completedCount: Int = 0,
     val watchingCount: Int = 0,
     val planToWatchCount: Int = 0,
@@ -584,7 +583,6 @@ data class DashboardStats(
     val moviesWatchTimeMinutes: Long = 0L,
     val seriesWatchTimeMinutes: Long = 0L,
     val animeWatchTimeMinutes: Long = 0L,
-    val kDramaWatchTimeMinutes: Long = 0L,
     val topGenre: String = "—",
     val highestRatedTitle: MediaItem? = null,
     val nextUpTitle: MediaItem? = null,
@@ -600,10 +598,7 @@ data class DashboardStats(
     val completedMoviesThisYear: Int = 0,
     val completedSeriesThisYear: Int = 0,
     val episodesWatchedTotal: Int = 0
-) {
-    val totalAnimeAndKDrama: Int get() = totalAnime + totalKDrama
-    val animeAndKDramaWatchTimeMinutes: Long get() = animeWatchTimeMinutes + kDramaWatchTimeMinutes
-}
+)
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>

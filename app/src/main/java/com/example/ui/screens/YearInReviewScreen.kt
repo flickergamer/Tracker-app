@@ -360,7 +360,6 @@ private fun buildYearInReviewSlides(items: List<MediaItem>, year: String): List<
     val compMovies = completedItems.count { it.categoryEnum == MediaCategory.MOVIE }
     val compSeries = completedItems.count { it.categoryEnum == MediaCategory.WEB_SERIES }
     val compAnime = completedItems.count { it.categoryEnum == MediaCategory.ANIME }
-    val compKDrama = completedItems.count { it.categoryEnum == MediaCategory.K_DRAMA }
 
     val genreCounts = mutableMapOf<String, Int>()
     items.forEach { item ->
@@ -416,7 +415,7 @@ private fun buildYearInReviewSlides(items: List<MediaItem>, year: String): List<
             eyebrow = "Completed",
             headline = "Stories you finished",
             valueText = "${completedItems.size} Titles",
-            detailText = "$compMovies Movies · $compSeries Web Series · $compAnime Anime · $compKDrama K-Drama.",
+            detailText = "$compMovies Movies · $compSeries Web Series · $compAnime Anime.",
             accentHex = NeonCyan.toArgb()
         ),
         YearReviewSlideData(

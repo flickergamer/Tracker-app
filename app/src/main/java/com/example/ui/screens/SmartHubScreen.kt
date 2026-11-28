@@ -531,7 +531,7 @@ fun SmartHubScreen(
                         item {
                             EmptyStateView(
                                 title = "No Saved Quotes Yet",
-                                subtitle = "Collect unforgettable dialogue from movies, series, anime, and K-dramas.",
+                                subtitle = "Collect unforgettable dialogue from movies, series, and anime.",
                                 actionLabel = "Add First Quote",
                                 accentColor = tokens.secondaryAccent,
                                 onAction = { editingQuote = null; showQuoteDialog = true }

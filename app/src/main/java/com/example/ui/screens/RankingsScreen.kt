@@ -210,7 +210,7 @@ fun RankingsScreen(
                         }
                     }
 
-                    // Category filter row: All / Movie / Web Series / Anime / K-Drama
+                    // Category filter row: All / Movie / Web Series / Anime
                     val catScrollState = rememberScrollState()
                     HorizontalScrollFadeBox(
                         scrollState = catScrollState,

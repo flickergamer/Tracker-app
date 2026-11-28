@@ -151,7 +151,6 @@ fun MediaEditorDialog(
     val initGenre = initialItem?.normalizedGenre ?: ""
     val initLanguage = initialItem?.language ?: when (defaultCategory) {
         MediaCategory.ANIME -> "Japanese"
-        MediaCategory.K_DRAMA -> "Korean"
         else -> "English"
     }
     val initYear = if ((initialItem?.releaseYear ?: 0L) > 0L) initialItem!!.releaseYear.toString() else ""

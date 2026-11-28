@@ -275,7 +275,7 @@ fun DashboardScreen(
                                 color = tokens.textPrimary
                             )
                             Text(
-                                text = "Log your first movie, series, anime, or K-drama to get started.",
+                                text = "Log your first movie, series, or anime to get started.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = tokens.textSecondary,
                                 maxLines = 2
@@ -360,7 +360,7 @@ fun DashboardScreen(
             }
         }
 
-        // 5. Stats cells (Titles, Movies, Series + Anime, K-Drama)
+        // 5. Stats cells (Titles, Movies, Series, Anime)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(spacing.space2)) {
                 Row(
@@ -379,27 +379,21 @@ fun DashboardScreen(
                         accentColor = NeonCyan,
                         modifier = Modifier.weight(1f)
                     )
-                    DashboardStatCell(
-                        label = "Series",
-                        value = stats.totalWebSeries.toString(),
-                        accentColor = NeonPink,
-                        modifier = Modifier.weight(1f)
-                    )
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(spacing.space2)
                 ) {
                     DashboardStatCell(
-                        label = "Anime",
-                        value = stats.totalAnime.toString(),
-                        accentColor = NeonGreen,
+                        label = "Series",
+                        value = stats.totalWebSeries.toString(),
+                        accentColor = NeonPink,
                         modifier = Modifier.weight(1f)
                     )
                     DashboardStatCell(
-                        label = "K-Drama",
-                        value = stats.totalKDrama.toString(),
-                        accentColor = NeonAmber,
+                        label = "Anime",
+                        value = stats.totalAnime.toString(),
+                        accentColor = NeonGreen,
                         modifier = Modifier.weight(1f)
                     )
                 }

@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.data.export.LibrarySerializer
+import com.example.data.firebase.kDramaMigrationUpdates
 import com.example.data.model.MediaCategory
 import com.example.data.model.MediaItem
 import com.example.data.model.QuoteItem
@@ -11,7 +12,9 @@ import com.example.data.model.WatchlistPriority
 import com.example.data.model.formatWatchTime
 import com.example.data.model.normalizeGenres
 import com.example.data.model.normalizePlatform
+import com.example.ui.screens.isKoreanSeries
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -141,5 +144,91 @@ class AfterglowModelAndSerializerTest {
         val csv = LibrarySerializer.exportToCsv(listOf(movie.copy(releaseYear = 0L)))
         assertTrue(csv.contains("Interstellar"))
         assertTrue(!csv.contains(",0,"))
+    }
+
+    @Test
+    fun `MediaCategory fromRaw maps legacy K_DRAMA to WEB_SERIES and keeps unknown fallback`() {
+        assertEquals(MediaCategory.WEB_SERIES, MediaCategory.fromRaw("K_DRAMA"))
+        assertEquals(MediaCategory.WEB_SERIES, MediaCategory.fromRaw("WEB_SERIES"))
+        assertEquals(MediaCategory.ANIME, MediaCategory.fromRaw("ANIME"))
+        assertEquals(MediaCategory.MOVIE, MediaCategory.fromRaw("MOVIE"))
+        assertEquals(MediaCategory.MOVIE, MediaCategory.fromRaw("UNKNOWN_LEGACY"))
+        assertEquals(MediaCategory.MOVIE, MediaCategory.fromRaw(null))
+    }
+
+    @Test
+    fun `legacy K_DRAMA json backup imports as WEB_SERIES and re-exports as WEB_SERIES`() {
+        val legacyJson = """
+            {
+              "mediaItems": [
+                {
+                  "id": "kd1",
+                  "title": "Signal",
+                  "mediaCategory": "K_DRAMA",
+                  "watchStatus": "COMPLETED"
+                }
+              ],
+              "quotes": [
+                {
+                  "id": "q1",
+                  "quoteText": "The past can be changed.",
+                  "sourceTitle": "Signal",
+                  "mediaCategory": "K_DRAMA"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val imported = LibrarySerializer.importFromJson(legacyJson).getOrThrow()
+        assertEquals(MediaCategory.WEB_SERIES.name, imported.mediaItems.single().mediaCategory)
+        assertEquals(MediaCategory.WEB_SERIES.name, imported.quotes.single().mediaCategory)
+
+        val reExported = LibrarySerializer.exportToJson(
+            profile = null,
+            mediaItems = listOf(MediaItem(id = "kd1", title = "Signal", mediaCategory = "K_DRAMA")),
+            quotes = listOf(QuoteItem(id = "q1", quoteText = "Line", sourceTitle = "Signal", mediaCategory = "K_DRAMA"))
+        )
+        assertFalse(reExported.contains("K_DRAMA"))
+        assertTrue(reExported.contains("WEB_SERIES"))
+    }
+
+    @Test
+    fun `kDramaMigrationUpdates sets WEB_SERIES and fills only blank language and country without updatedAt`() {
+        assertEquals(
+            mapOf(
+                "mediaCategory" to "WEB_SERIES",
+                "language" to "Korean",
+                "country" to "South Korea"
+            ),
+            kDramaMigrationUpdates(language = "", country = "   ")
+        )
+        assertEquals(
+            mapOf(
+                "mediaCategory" to "WEB_SERIES",
+                "country" to "South Korea"
+            ),
+            kDramaMigrationUpdates(language = "Korean", country = "")
+        )
+        assertEquals(
+            mapOf(
+                "mediaCategory" to "WEB_SERIES",
+                "language" to "Korean"
+            ),
+            kDramaMigrationUpdates(language = "", country = "KR")
+        )
+        val nonBlank = kDramaMigrationUpdates(language = "English", country = "South Korea")
+        assertEquals(mapOf("mediaCategory" to "WEB_SERIES"), nonBlank)
+        assertFalse(nonBlank.containsKey("updatedAt"))
+    }
+
+    @Test
+    fun `isKoreanSeries matches Korean language or Korea country case-insensitively`() {
+        assertTrue(isKoreanSeries(MediaItem(title = "Move to Heaven", language = "Korean", country = "")))
+        assertTrue(isKoreanSeries(MediaItem(title = "Reply 1988", language = " korean ", country = "US")))
+        assertTrue(isKoreanSeries(MediaItem(title = "Kingdom", language = "English", country = "South Korea")))
+        assertTrue(isKoreanSeries(MediaItem(title = "My Mister", language = "", country = "Republic of korea")))
+        assertFalse(isKoreanSeries(MediaItem(title = "Dark", language = "German", country = "Germany")))
+        assertFalse(isKoreanSeries(MediaItem(title = "Shogun", language = "Japanese", country = "Japan")))
+        assertFalse(isKoreanSeries(MediaItem(title = "Severance", language = "", country = "")))
     }
 }

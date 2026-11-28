@@ -220,7 +220,6 @@ fun categoryNeonColor(category: MediaCategory): Color = when (category) {
     MediaCategory.MOVIE -> NeonCyan
     MediaCategory.WEB_SERIES -> NeonPink
     MediaCategory.ANIME -> NeonGreen
-    MediaCategory.K_DRAMA -> NeonPurple
 }
 
 fun neonPaletteColor(index: Int): Color = when (index % 5) {
@@ -239,7 +238,6 @@ fun themedCategoryColor(category: MediaCategory): Color {
             MediaCategory.MOVIE -> tokens.primaryAccent
             MediaCategory.WEB_SERIES -> tokens.primaryAccent.copy(alpha = 0.88f)
             MediaCategory.ANIME -> NeonCyan
-            MediaCategory.K_DRAMA -> NeonPink
         }
     } else {
         categoryNeonColor(category)
@@ -1620,7 +1618,7 @@ fun Modifier.safeHazeSource(hazeState: HazeState?): Modifier {
 }
 
 /**
- * Floating Glass Bottom Nav (Home, Movies, Series, Anime, K-Drama)
+ * Floating Glass Bottom Nav (Home, Movies, Series, Anime)
  */
 @Composable
 fun ZenixBottomBar(
@@ -2384,13 +2382,11 @@ fun AddCategoryBottomSheet(
                         MediaCategory.MOVIE -> Icons.Rounded.Movie
                         MediaCategory.WEB_SERIES -> Icons.Rounded.Tv
                         MediaCategory.ANIME -> Icons.Rounded.AutoAwesome
-                        MediaCategory.K_DRAMA -> Icons.Rounded.Favorite
                     }
                     val subtitle = when (category) {
                         MediaCategory.MOVIE -> "Feature films, documentaries & animated movies"
                         MediaCategory.WEB_SERIES -> "Multi-season shows with episode progress"
                         MediaCategory.ANIME -> "Seasonal anime series & cours"
-                        MediaCategory.K_DRAMA -> "Korean dramas & limited miniseries"
                     }
                     val shape = RoundedCornerShape(radii.md)
                     Row(

@@ -191,7 +191,6 @@ enum class AfterglowSection(val label: String, val icon: ImageVector) {
     MOVIES("Movies", Icons.Rounded.Movie),
     WEB_SERIES("Series", Icons.Rounded.Tv),
     ANIME("Anime", Icons.Rounded.AutoAwesome),
-    K_DRAMA("K-Drama", Icons.Rounded.Favorite),
     WATCHLIST("Watchlist", Icons.Rounded.Bookmark),
     RANKINGS("Favourites & Rankings", Icons.Rounded.EmojiEvents),
     STATISTICS("Statistics", Icons.Rounded.BarChart),
@@ -309,6 +308,13 @@ private fun AuthenticatedAfterglowShell(
     val allItems = (mediaItemsState as? UiState.Success)?.data ?: emptyList()
     val stats = remember(allItems) { MediaStatsSelector.computeDashboardStats(allItems) }
     val quotes = (quotesState as? UiState.Success)?.data ?: emptyList()
+
+    val isUserDataReady = !isInitialCloudSyncing && mediaItemsState is UiState.Success
+    LaunchedEffect(currentUserId, isUserDataReady) {
+        if (isUserDataReady) {
+            viewModel.runKDramaMigrationIfNeeded(context)
+        }
+    }
 
     var currentSection by remember { mutableStateOf(AfterglowSection.DASHBOARD) }
     var showAppearanceScreen by remember { mutableStateOf(false) }
@@ -483,8 +489,7 @@ private fun AuthenticatedAfterglowShell(
                     AfterglowSection.DASHBOARD,
                     AfterglowSection.MOVIES,
                     AfterglowSection.WEB_SERIES,
-                    AfterglowSection.ANIME,
-                    AfterglowSection.K_DRAMA
+                    AfterglowSection.ANIME
                 )
             }
             val bottomTabs = remember {
@@ -684,32 +689,6 @@ private fun AuthenticatedAfterglowShell(
                                                 onModalOpenChanged = { screenModalOpen = it }
                                             )
 
-                                            section == AfterglowSection.K_DRAMA -> MediaLibraryScreen(
-                                                mode = LibraryMode.K_DRAMA,
-                                                allItems = allItems,
-                                                compact = profile.compactMode,
-                                                onAdd = { cat -> openAddPicker(cat, false) },
-                                                onSelect = openMediaDetail,
-                                                onEdit = {
-                                                    editorItem = it
-                                                    showEditor = true
-                                                },
-                                                onDelete = viewModel::deleteMediaItem,
-                                                onStepEpisode = viewModel::stepEpisode,
-                                                onToggleFavourite = viewModel::toggleFavourite,
-                                                onBulkUpdateStatus = viewModel::bulkUpdateStatus,
-                                                onBulkAddToWatchlist = viewModel::bulkAddToWatchlist,
-                                                onBulkDelete = viewModel::bulkDeleteMediaItems,
-                                                topPadding = effectiveTopPadding,
-                                                headerContentHeightPx = headerContentHeightPx,
-                                                headerCollapseProgress = collapseProgress,
-                                                isPageScrolled = hideOnScroll.isScrolled,
-                                                bottomPadding = mobileBottomClearance,
-                                                onScrollMetricsChanged = hideOnScroll::reportScrollMetrics,
-                                                onContentHeightChanged = hideOnScroll::resetForContentChange,
-                                                onModalOpenChanged = { screenModalOpen = it }
-                                            )
-
                                             section == AfterglowSection.WATCHLIST -> WatchlistScreen(
                                                 allItems = allItems,
                                                 onAddWatchlistItem = { openAddPicker(MediaCategory.MOVIE, true) },
@@ -883,7 +862,6 @@ private fun AuthenticatedAfterglowShell(
                             AfterglowSection.MOVIES -> MediaCategory.MOVIE
                             AfterglowSection.WEB_SERIES -> MediaCategory.WEB_SERIES
                             AfterglowSection.ANIME -> MediaCategory.ANIME
-                            AfterglowSection.K_DRAMA -> MediaCategory.K_DRAMA
                             else -> null
                         }
                         globalSearchInitialWatchlistOnly = (currentSection == AfterglowSection.WATCHLIST)

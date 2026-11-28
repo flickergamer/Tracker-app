@@ -138,9 +138,12 @@ import kotlinx.coroutines.launch
 enum class LibraryMode(val storageKey: String) {
     MOVIES("movies"),
     WEB_SERIES("web_series"),
-    ANIME("anime"),
-    K_DRAMA("k_drama")
+    ANIME("anime")
 }
+
+fun isKoreanSeries(item: MediaItem): Boolean =
+    item.language.trim().equals("Korean", ignoreCase = true) ||
+        item.country.contains("Korea", ignoreCase = true)
 
 enum class MediaSortOption(val label: String) {
     RECENT("Recently added"),
@@ -205,6 +208,7 @@ fun MediaLibraryScreen(
         .collectAsStateWithLifecycle(initialValue = null)
 
     var selectedStatus by remember(mode) { mutableStateOf<WatchStatus?>(null) }
+    var koreanOnly by remember(mode) { mutableStateOf(false) }
     var selectedGenre by remember(mode) { mutableStateOf<String?>(null) }
     var selectedPlatform by remember(mode) { mutableStateOf<String?>(null) }
     var minRating by remember(mode) { mutableDoubleStateOf(0.0) }
@@ -234,7 +238,6 @@ fun MediaLibraryScreen(
                 LibraryMode.MOVIES -> item.categoryEnum == MediaCategory.MOVIE
                 LibraryMode.WEB_SERIES -> item.categoryEnum == MediaCategory.WEB_SERIES
                 LibraryMode.ANIME -> item.categoryEnum == MediaCategory.ANIME
-                LibraryMode.K_DRAMA -> item.categoryEnum == MediaCategory.K_DRAMA
             }
         }
     }
@@ -251,8 +254,16 @@ fun MediaLibraryScreen(
         selectedIds = emptySet()
     }
 
-    val statusCounts = remember(baseItems) {
-        baseItems.groupingBy { it.statusEnum }.eachCount()
+    val scopedBaseItems = remember(baseItems, mode, koreanOnly) {
+        if (mode == LibraryMode.WEB_SERIES && koreanOnly) {
+            baseItems.filter(::isKoreanSeries)
+        } else {
+            baseItems
+        }
+    }
+
+    val statusCounts = remember(scopedBaseItems) {
+        scopedBaseItems.groupingBy { it.statusEnum }.eachCount()
     }
 
     val availableGenres = remember(baseItems) {
@@ -265,14 +276,14 @@ fun MediaLibraryScreen(
     val hasActiveFilters = selectedGenre != null || selectedPlatform != null || minRating > 0.0
 
     val filteredItems = remember(
-        baseItems,
+        scopedBaseItems,
         selectedStatus,
         selectedGenre,
         selectedPlatform,
         minRating,
         sortOption
     ) {
-        val list = baseItems.filter { item ->
+        val list = scopedBaseItems.filter { item ->
             val matchesStatus = selectedStatus == null || item.statusEnum == selectedStatus
             val matchesGenre = selectedGenre == null || item.genreList.any { it.equals(selectedGenre, true) }
             val matchesPlatform = selectedPlatform == null || item.normalizedPlatform.equals(selectedPlatform, true)
@@ -307,6 +318,7 @@ fun MediaLibraryScreen(
     var displayLimit by remember(
         mode,
         selectedStatus,
+        koreanOnly,
         selectedGenre,
         selectedPlatform,
         minRating,
@@ -323,7 +335,7 @@ fun MediaLibraryScreen(
     }
 
     var contentObserverMounted by remember(mode) { mutableStateOf(false) }
-    LaunchedEffect(isListView, filteredItems.size, selectedStatus, hasActiveFilters) {
+    LaunchedEffect(isListView, filteredItems.size, selectedStatus, koreanOnly, hasActiveFilters) {
         if (contentObserverMounted) {
             fabVisible = fabScrollController.resetForContentChange()
             onContentHeightChanged()
@@ -358,17 +370,15 @@ fun MediaLibraryScreen(
         LibraryMode.MOVIES -> MediaCategory.MOVIE
         LibraryMode.WEB_SERIES -> MediaCategory.WEB_SERIES
         LibraryMode.ANIME -> MediaCategory.ANIME
-        LibraryMode.K_DRAMA -> MediaCategory.K_DRAMA
     }
 
     val headerTitle = when (mode) {
         LibraryMode.MOVIES -> "Movies"
         LibraryMode.WEB_SERIES -> "Series"
         LibraryMode.ANIME -> "Anime"
-        LibraryMode.K_DRAMA -> "K-Drama"
     }
 
-    val countSubtitle = if (selectedStatus != null || hasActiveFilters) {
+    val countSubtitle = if (selectedStatus != null || koreanOnly || hasActiveFilters) {
         "${filteredItems.size} of ${baseItems.size} ${pluralizeTitles(baseItems.size)}"
     } else {
         "${baseItems.size} ${pluralizeTitles(baseItems.size)}"
@@ -629,15 +639,25 @@ fun MediaLibraryScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         NeonGlassChip(
-                                            label = "All ${baseItems.size}",
+                                            label = "All ${scopedBaseItems.size}",
                                             selected = selectedStatus == null,
                                             onClick = { selectedStatus = null },
                                             accentColor = tokens.primaryAccent,
                                             neutralUnselected = true
                                         )
+                                        if (mode == LibraryMode.WEB_SERIES) {
+                                            NeonGlassChip(
+                                                label = "Korean",
+                                                selected = koreanOnly,
+                                                onClick = { koreanOnly = !koreanOnly },
+                                                accentColor = tokens.primaryAccent,
+                                                neutralUnselected = true,
+                                                modifier = Modifier.testTag("series_korean_filter_chip")
+                                            )
+                                        }
                                         WatchStatus.entries.forEach { st ->
                                             val count = statusCounts[st] ?: 0
-                                            if (count > 0) {
+                                            if (count > 0 || selectedStatus == st) {
                                                 NeonGlassChip(
                                                     label = "${st.shortChipLabel} $count",
                                                     selected = selectedStatus == st,
@@ -733,7 +753,6 @@ fun MediaLibraryScreen(
                             LibraryMode.MOVIES -> Icons.Rounded.Movie
                             LibraryMode.WEB_SERIES -> Icons.Rounded.Tv
                             LibraryMode.ANIME -> Icons.Rounded.AutoAwesome
-                            LibraryMode.K_DRAMA -> Icons.Rounded.Favorite
                         }
                         Box(
                             modifier = Modifier
@@ -759,6 +778,7 @@ fun MediaLibraryScreen(
                                         onAdd(defaultAddCategory)
                                     } else {
                                         selectedStatus = null
+                                        koreanOnly = false
                                         selectedGenre = null
                                         selectedPlatform = null
                                         minRating = 0.0

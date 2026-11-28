@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.R
 import com.example.data.export.ImportedBackup
 import com.example.data.model.AccentColorPreset
+import com.example.data.model.MediaCategory
 import com.example.data.model.MediaItem
 import com.example.data.model.QuoteItem
 import com.example.data.model.SeasonProgress
@@ -15,6 +16,7 @@ import com.example.data.tmdb.TmdbImageUrl
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -36,6 +38,16 @@ data class CloudSyncResult(
     val downloadedCount: Int,
     val totalCount: Int
 )
+
+fun kDramaMigrationUpdates(language: String, country: String): Map<String, Any> = buildMap {
+    put("mediaCategory", MediaCategory.WEB_SERIES.name)
+    if (language.isBlank()) {
+        put("language", "Korean")
+    }
+    if (country.isBlank()) {
+        put("country", "South Korea")
+    }
+}
 
 class AfterglowRepository(
     private val db: FirebaseFirestore,
@@ -252,6 +264,51 @@ class AfterglowRepository(
                 batch.commit().await()
             }
             Result.success(dirty.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun migrateKDramaToSeries(userId: String): Result<Int> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId(userId)
+            val userDoc = db.collection("users").document(uid)
+            val mediaDocs = userDoc.collection("media_items")
+                .whereEqualTo("mediaCategory", "K_DRAMA")
+                .get()
+                .await()
+                .documents
+            val quoteDocs = userDoc.collection("quotes")
+                .whereEqualTo("mediaCategory", "K_DRAMA")
+                .get()
+                .await()
+                .documents
+
+            val operations = buildList<Pair<DocumentReference, Map<String, Any>>> {
+                mediaDocs.forEach { doc ->
+                    val language = doc.getString("language").orEmpty()
+                    val country = doc.getString("country").orEmpty()
+                    add(doc.reference to kDramaMigrationUpdates(language, country))
+                }
+                quoteDocs.forEach { doc ->
+                    add(doc.reference to mapOf("mediaCategory" to MediaCategory.WEB_SERIES.name))
+                }
+            }
+
+            if (operations.isEmpty()) return Result.success(0)
+
+            operations.chunked(400).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { (ref, updates) ->
+                    batch.update(ref, updates)
+                }
+                batch.commit().await()
+            }
+            Result.success(operations.size)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

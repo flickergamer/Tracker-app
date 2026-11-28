@@ -169,7 +169,7 @@ class HideOnScrollTest {
             MediaItem(
                 id = "4",
                 title = "Crash Landing on You",
-                mediaCategory = MediaCategory.K_DRAMA.name,
+                mediaCategory = "K_DRAMA",
                 watchStatus = WatchStatus.COMPLETED.name,
                 episodesWatched = 16L,
                 runtimeMinutes = 70L
@@ -179,9 +179,8 @@ class HideOnScrollTest {
         val stats = MediaStatsSelector.computeDashboardStats(items)
         assertEquals(4, stats.totalTitles)
         assertEquals(1, stats.totalMovies)
-        assertEquals(1, stats.totalWebSeries)
+        assertEquals(2, stats.totalWebSeries)
         assertEquals(1, stats.totalAnime)
-        assertEquals(1, stats.totalKDrama)
         assertEquals(3, stats.completedCount)
         assertEquals("title", pluralizeTitles(1))
         assertEquals("titles", pluralizeTitles(0))

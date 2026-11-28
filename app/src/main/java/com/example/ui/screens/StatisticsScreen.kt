@@ -86,7 +86,6 @@ fun StatisticsScreen(
     val movieMins = stats.moviesWatchTimeMinutes.coerceAtLeast(0L)
     val seriesMins = stats.seriesWatchTimeMinutes.coerceAtLeast(0L)
     val animeMins = stats.animeWatchTimeMinutes.coerceAtLeast(0L)
-    val kDramaMins = stats.kDramaWatchTimeMinutes.coerceAtLeast(0L)
     val listState = rememberLazyListState()
     ObserveScrollState(listState, onScrollMetricsChanged)
 
@@ -116,7 +115,7 @@ fun StatisticsScreen(
             item {
                 EmptyStateView(
                     title = "No Statistics Data Yet",
-                    subtitle = "Once you add movies, series, anime, or K-dramas, your real-time charts and watch habits will appear here.",
+                    subtitle = "Once you add movies, series, or anime, your real-time charts and watch habits will appear here.",
                     actionLabel = "Add First Title",
                     onAction = onAddTitle,
                     accentColor = tokens.tertiaryAccent,
@@ -224,16 +223,6 @@ fun StatisticsScreen(
                             modifier = Modifier.weight(1f)
                         )
                         StatKpiCard(
-                            title = "K-Dramas Completed",
-                            value = stats.completedKDrama.toString(),
-                            icon = Icons.Rounded.Favorite,
-                            accentColor = NeonPink,
-                            pastelFill = themedPastelFill(2),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.space3)) {
-                        StatKpiCard(
                             title = "Episodes Watched",
                             value = stats.totalEpisodesWatched.toString(),
                             icon = Icons.Rounded.CheckCircle,
@@ -241,6 +230,8 @@ fun StatisticsScreen(
                             pastelFill = themedPastelFill(1),
                             modifier = Modifier.weight(1f)
                         )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.space3)) {
                         StatKpiCard(
                             title = "Total Watch Time",
                             value = formatWatchTime(stats.totalWatchTimeMinutes),
@@ -249,8 +240,6 @@ fun StatisticsScreen(
                             pastelFill = themedPastelFill(2),
                             modifier = Modifier.weight(1f)
                         )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.space3)) {
                         StatKpiCard(
                             title = "Average Rating",
                             value = if (stats.averagePersonalRating <= 0.0) "—" else String.format(Locale.US, "%.2f", stats.averagePersonalRating),
@@ -259,6 +248,8 @@ fun StatisticsScreen(
                             pastelFill = themedPastelFill(0),
                             modifier = Modifier.weight(1f)
                         )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.space3)) {
                         StatKpiCard(
                             title = "Top Genre",
                             value = stats.topGenre,
@@ -278,7 +269,6 @@ fun StatisticsScreen(
                         stats.moviesWatchTimeMinutes.coerceAtLeast(0L),
                         stats.seriesWatchTimeMinutes.coerceAtLeast(0L),
                         stats.animeWatchTimeMinutes.coerceAtLeast(0L),
-                        stats.kDramaWatchTimeMinutes.coerceAtLeast(0L),
                         1L
                     ).toFloat()
                 }
@@ -315,13 +305,6 @@ fun StatisticsScreen(
                             progress = animeMins.toFloat() / maxMins,
                             startColor = NeonGreen,
                             endColor = NeonCyan
-                        )
-                        StatWatchTimeBarRow(
-                            label = "K-Drama",
-                            minutes = kDramaMins,
-                            progress = kDramaMins.toFloat() / maxMins,
-                            startColor = NeonAmber,
-                            endColor = NeonPink
                         )
                     }
                 }

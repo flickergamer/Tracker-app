@@ -191,12 +191,7 @@ class TmdbRepository {
         if (item.mediaType == "tv") {
             val d = api.getTvDetails(item.id, apiKey)
             val isAnime = d.originalLanguage == "ja" && d.genres.any { it.name.equals("Animation", true) }
-            val isKDrama = d.originalLanguage == "ko"
-            val category = when {
-                isAnime -> MediaCategory.ANIME
-                isKDrama -> MediaCategory.K_DRAMA
-                else -> MediaCategory.WEB_SERIES
-            }
+            val category = if (isAnime) MediaCategory.ANIME else MediaCategory.WEB_SERIES
             val year = d.firstAirDate?.take(4)?.toLongOrNull() ?: 0L
             val trailerKey = d.videos?.results
                 ?.firstOrNull { it.site.equals("YouTube", true) && it.type.equals("Trailer", true) }

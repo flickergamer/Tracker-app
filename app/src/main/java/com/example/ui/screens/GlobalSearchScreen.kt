@@ -384,7 +384,7 @@ fun GlobalSearchScreen(
                             icon = Icons.Rounded.SearchOff,
                             title = if (allItems.isEmpty()) "Library is Empty" else "No Results Found",
                             subtitle = if (allItems.isEmpty()) {
-                                "Add a movie, series, anime, or K-drama to start searching."
+                                "Add a movie, series, or anime to start searching."
                             } else {
                                 "Nothing matched your search or active filters."
                             },

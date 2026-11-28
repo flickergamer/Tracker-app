@@ -292,7 +292,7 @@ fun AuthScreen(
 
                 // One short description line
                 Text(
-                    text = "Track films, series, anime & K-dramas in one luminous vault.",
+                    text = "Track films, series & anime in one luminous vault.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MutedGreyText,
                     textAlign = TextAlign.Center

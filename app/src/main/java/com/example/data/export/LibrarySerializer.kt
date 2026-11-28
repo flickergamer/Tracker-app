@@ -53,7 +53,7 @@ object LibrarySerializer {
                     put("id", item.id)
                     put("updatedAtMillis", item.updatedAt?.toDate()?.time ?: 0L)
                     put("title", item.title)
-                    put("mediaCategory", item.mediaCategory)
+                    put("mediaCategory", item.categoryEnum.name)
                     put("posterUrl", TmdbImageUrl.normalizeForStorage(item.posterUrl))
                     put("backdropUrl", TmdbImageUrl.normalizeForStorage(item.backdropUrl))
                     put("genre", normalizeGenres(item.genre))
@@ -117,7 +117,7 @@ object LibrarySerializer {
                     put("sourceTitle", q.sourceTitle)
                     put("characterName", q.characterName)
                     put("mediaItemId", q.mediaItemId)
-                    put("mediaCategory", q.mediaCategory)
+                    put("mediaCategory", q.categoryEnum.name)
                 }
             )
         }

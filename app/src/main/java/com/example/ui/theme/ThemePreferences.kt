@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import java.io.IOException
@@ -220,6 +221,22 @@ object ThemePreferences {
         runCatching {
             context.themeDataStore.edit { prefs ->
                 prefs.remove(KEY_RECENT_SEARCHES)
+            }
+        }
+    }
+
+    private fun kDramaMigratedKey(uid: String) = booleanPreferencesKey("kdrama_migrated_v1_$uid")
+
+    suspend fun isKDramaMigrated(context: Context, uid: String): Boolean = runCatching {
+        safePrefsFlow(context.applicationContext)
+            .map { prefs -> prefs[kDramaMigratedKey(uid)] ?: false }
+            .first()
+    }.getOrDefault(false)
+
+    suspend fun markKDramaMigrated(context: Context, uid: String) {
+        runCatching {
+            context.applicationContext.themeDataStore.edit { prefs ->
+                prefs[kDramaMigratedKey(uid)] = true
             }
         }
     }

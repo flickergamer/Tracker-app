@@ -23,12 +23,10 @@ object MediaStatsSelector {
         val totalMovies = items.count { it.categoryEnum == MediaCategory.MOVIE }
         val totalWebSeries = items.count { it.categoryEnum == MediaCategory.WEB_SERIES }
         val totalAnime = items.count { it.categoryEnum == MediaCategory.ANIME }
-        val totalKDrama = items.count { it.categoryEnum == MediaCategory.K_DRAMA }
 
         val completedMovies = items.count { it.categoryEnum == MediaCategory.MOVIE && it.statusEnum == WatchStatus.COMPLETED }
         val completedWebSeries = items.count { it.categoryEnum == MediaCategory.WEB_SERIES && it.statusEnum == WatchStatus.COMPLETED }
         val completedAnime = items.count { it.categoryEnum == MediaCategory.ANIME && it.statusEnum == WatchStatus.COMPLETED }
-        val completedKDrama = items.count { it.categoryEnum == MediaCategory.K_DRAMA && it.statusEnum == WatchStatus.COMPLETED }
 
         val completed = items.count { it.statusEnum == WatchStatus.COMPLETED }
         val watching = items.count { it.statusEnum == WatchStatus.WATCHING }
@@ -42,8 +40,7 @@ object MediaStatsSelector {
         val moviesMins = items.filter { it.categoryEnum == MediaCategory.MOVIE }.sumOf { it.watchedTimeMinutes }
         val seriesMins = items.filter { it.categoryEnum == MediaCategory.WEB_SERIES }.sumOf { it.watchedTimeMinutes }
         val animeMins = items.filter { it.categoryEnum == MediaCategory.ANIME }.sumOf { it.watchedTimeMinutes }
-        val kDramaMins = items.filter { it.categoryEnum == MediaCategory.K_DRAMA }.sumOf { it.watchedTimeMinutes }
-        val totalMins = moviesMins + seriesMins + animeMins + kDramaMins
+        val totalMins = moviesMins + seriesMins + animeMins
         val totalEps = items.filter { it.categoryEnum.isEpisodic }.sumOf { it.episodesWatched }
 
         val genreCounts = mutableMapOf<String, Int>()
@@ -170,11 +167,9 @@ object MediaStatsSelector {
             totalMovies = totalMovies,
             totalWebSeries = totalWebSeries,
             totalAnime = totalAnime,
-            totalKDrama = totalKDrama,
             completedMovies = completedMovies,
             completedWebSeries = completedWebSeries,
             completedAnime = completedAnime,
-            completedKDrama = completedKDrama,
             completedCount = completed,
             watchingCount = watching,
             planToWatchCount = planToWatch,
@@ -186,7 +181,6 @@ object MediaStatsSelector {
             moviesWatchTimeMinutes = moviesMins,
             seriesWatchTimeMinutes = seriesMins,
             animeWatchTimeMinutes = animeMins,
-            kDramaWatchTimeMinutes = kDramaMins,
             topGenre = sortedGenres.firstOrNull()?.first ?: "—",
             highestRatedTitle = top5.firstOrNull(),
             nextUpTitle = nextUp,
