@@ -3,14 +3,17 @@ package com.example.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.model.ExploreDate
 import com.example.data.model.ExploreItem
 import com.example.data.model.ExploreLogic
 import com.example.data.model.ExploreMood
 import com.example.data.model.ExploreSectionType
 import com.example.data.model.ExploreTab
 import com.example.data.model.MediaItem
+import com.example.data.model.ReleaseReminder
 import com.example.data.tmdb.ExploreForYouData
 import com.example.data.tmdb.ExploreRepository
+import com.example.notifications.ReleaseReminderPreferences
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -36,7 +39,8 @@ data class ExploreUiState(
     val upcomingState: ExploreSectionState<List<ExploreItem>> = ExploreSectionState.Loading,
     val trendingState: ExploreSectionState<List<ExploreItem>> = ExploreSectionState.Loading,
     val selectedCandidate: ExploreItem? = null,
-    val isAddingToWatchlist: Boolean = false
+    val isAddingToWatchlist: Boolean = false,
+    val activeReminderKeys: Set<Pair<Int, String>> = emptySet()
 )
 
 class ExploreViewModel(
@@ -51,6 +55,17 @@ class ExploreViewModel(
     private var latestLibraryItems: List<MediaItem> = emptyList()
     private var hasLoadedOnce = false
     private var loadJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            ReleaseReminderPreferences.observeReminders(application.applicationContext)
+                .collect { reminders ->
+                    _uiState.update { state ->
+                        state.copy(activeReminderKeys = reminders.map { it.key }.toSet())
+                    }
+                }
+        }
+    }
 
     fun syncLibraryAndLoadIfNeeded(libraryItems: List<MediaItem>) {
         val prevCount = latestLibraryItems.size
@@ -200,6 +215,47 @@ class ExploreViewModel(
 
     fun dismissDetailSheet() {
         _uiState.update { it.copy(selectedCandidate = null, isAddingToWatchlist = false) }
+    }
+
+    fun enableReminder(
+        candidate: ExploreItem,
+        onResultMessage: (String) -> Unit
+    ) {
+        val parsed = ExploreDate.parseIso(candidate.releaseDate)
+        if (parsed == null) {
+            onResultMessage("Release date is TBA — reminder available once announced.")
+            return
+        }
+        viewModelScope.launch {
+            val saved = ReleaseReminderPreferences.addOrUpdateReminder(
+                context = getApplication<Application>().applicationContext,
+                reminder = ReleaseReminder(
+                    tmdbId = candidate.tmdbId,
+                    mediaType = candidate.mediaType,
+                    title = candidate.title,
+                    releaseDate = parsed.toIsoString()
+                )
+            )
+            if (saved) {
+                onResultMessage("Reminder set for \"${candidate.title}\"")
+            } else {
+                onResultMessage("Maximum 30 release reminders reached. Turn one off to add more.")
+            }
+        }
+    }
+
+    fun removeReminder(
+        candidate: ExploreItem,
+        onResultMessage: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            ReleaseReminderPreferences.removeReminder(
+                context = getApplication<Application>().applicationContext,
+                tmdbId = candidate.tmdbId,
+                mediaType = candidate.mediaType
+            )
+            onResultMessage("Reminder removed for \"${candidate.title}\"")
+        }
     }
 
     fun addCandidateToWatchlist(

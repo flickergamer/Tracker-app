@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
@@ -38,6 +44,7 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.TrendingUp
@@ -74,10 +81,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import com.example.data.model.ExploreDate
 import com.example.data.model.ExploreItem
 import com.example.data.model.ExploreMood
 import com.example.data.model.ExploreSectionType
@@ -131,10 +140,44 @@ fun ExploreScreen(
     onModalOpenChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val tokens = LocalZenixTokens.current
     val spacing = LocalZenixSpacing.current
     val radii = LocalZenixRadii.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    var pendingReminderCandidate by remember { mutableStateOf<ExploreItem?>(null) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val pending = pendingReminderCandidate
+        pendingReminderCandidate = null
+        if (granted && pending != null) {
+            viewModel.enableReminder(pending, onNotify)
+        } else if (!granted) {
+            onNotify("Notification permission denied — release reminders stay off.")
+        }
+    }
+
+    val handleReminderToggle: (ExploreItem) -> Unit = { candidate ->
+        val isReminded = candidate.tmdbId to candidate.mediaType in uiState.activeReminderKeys
+        if (isReminded) {
+            viewModel.removeReminder(candidate, onNotify)
+        } else if (ExploreDate.parseIso(candidate.releaseDate) == null) {
+            onNotify("Release date is TBA — reminder available once announced.")
+        } else if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingReminderCandidate = candidate
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            viewModel.enableReminder(candidate, onNotify)
+        }
+    }
 
     LaunchedEffect(allItems) {
         viewModel.syncLibraryAndLoadIfNeeded(allItems)
@@ -357,6 +400,8 @@ fun ExploreScreen(
                                 state = uiState.upcomingState,
                                 showCountdown = true,
                                 showMatch = false,
+                                activeReminderKeys = uiState.activeReminderKeys,
+                                onToggleReminder = handleReminderToggle,
                                 emptyMessage = "No upcoming ${uiState.selectedTab.label} releases match this filter.",
                                 onCardClick = viewModel::openDetailSheet,
                                 onRetry = { viewModel.retrySection(ExploreSectionType.UPCOMING) }
@@ -373,6 +418,8 @@ fun ExploreScreen(
                                 state = uiState.trendingState,
                                 showCountdown = false,
                                 showMatch = false,
+                                activeReminderKeys = uiState.activeReminderKeys,
+                                onToggleReminder = null,
                                 emptyMessage = "No trending ${uiState.selectedTab.label} titles match this filter.",
                                 onCardClick = viewModel::openDetailSheet,
                                 onRetry = { viewModel.retrySection(ExploreSectionType.TRENDING) }
@@ -386,10 +433,13 @@ fun ExploreScreen(
 
     val selectedCandidate = uiState.selectedCandidate
     if (selectedCandidate != null) {
+        val isReminded = (selectedCandidate.tmdbId to selectedCandidate.mediaType) in uiState.activeReminderKeys
         ExploreDetailBottomSheet(
             item = selectedCandidate,
             accentColor = tabAccent,
             isAdding = uiState.isAddingToWatchlist,
+            isReminded = isReminded,
+            onToggleReminder = { handleReminderToggle(selectedCandidate) },
             onDismiss = viewModel::dismissDetailSheet,
             onAddToWatchlist = {
                 viewModel.addCandidateToWatchlist(
@@ -573,6 +623,8 @@ private fun ExploreHorizontalSection(
     state: ExploreSectionState<List<ExploreItem>>,
     showCountdown: Boolean,
     showMatch: Boolean,
+    activeReminderKeys: Set<Pair<Int, String>>,
+    onToggleReminder: ((ExploreItem) -> Unit)?,
     emptyMessage: String,
     onCardClick: (ExploreItem) -> Unit,
     onRetry: () -> Unit
@@ -611,11 +663,16 @@ private fun ExploreHorizontalSection(
                         horizontalArrangement = Arrangement.spacedBy(spacing.space3)
                     ) {
                         items(state.data, key = { "${title}_${it.tmdbId}" }) { item ->
+                            val isReminded = (item.tmdbId to item.mediaType) in activeReminderKeys
                             ExplorePosterCard(
                                 item = item,
                                 accentColor = accentColor,
                                 showCountdown = showCountdown,
                                 showMatch = showMatch,
+                                isReminded = isReminded,
+                                onToggleReminder = if (showCountdown && onToggleReminder != null) {
+                                    { onToggleReminder(item) }
+                                } else null,
                                 onClick = { onCardClick(item) }
                             )
                         }
@@ -675,6 +732,8 @@ private fun ExplorePosterCard(
     accentColor: Color,
     showCountdown: Boolean,
     showMatch: Boolean,
+    isReminded: Boolean = false,
+    onToggleReminder: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val tokens = LocalZenixTokens.current
@@ -688,7 +747,7 @@ private fun ExplorePosterCard(
 
     NeonGlassCard(
         modifier = Modifier
-            .width(138.dp)
+            .width(142.dp)
             .testTag("explore_card_${item.tmdbId}"),
         accentColor = accentColor,
         cornerRadius = radii.lg,
@@ -786,6 +845,42 @@ private fun ExplorePosterCard(
                             )
                         }
                     }
+                }
+            }
+
+            if (onToggleReminder != null) {
+                val pillShape = RoundedCornerShape(50)
+                val pillBg = if (isReminded) accentColor.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f)
+                val pillBorder = if (isReminded) accentColor.copy(alpha = 0.85f) else tokens.outlineSubtle
+                val pillContentColor = if (isReminded) accentColor else tokens.textSecondary
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(pillShape)
+                        .background(pillBg)
+                        .border(0.75.dp, pillBorder, pillShape)
+                        .clickable(role = Role.Switch, onClick = onToggleReminder)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .testTag("explore_remind_toggle_${item.tmdbId}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = if (isReminded) Icons.Rounded.NotificationsActive else Icons.Outlined.NotificationsNone,
+                        contentDescription = if (isReminded) "Turn off release reminder for ${item.title}" else "Remind me about ${item.title}",
+                        tint = pillContentColor,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = "Remind me",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isReminded) FontWeight.Bold else FontWeight.Medium,
+                        color = pillContentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -918,6 +1013,8 @@ private fun ExploreDetailBottomSheet(
     item: ExploreItem,
     accentColor: Color,
     isAdding: Boolean,
+    isReminded: Boolean,
+    onToggleReminder: () -> Unit,
     onDismiss: () -> Unit,
     onAddToWatchlist: () -> Unit
 ) {
@@ -1075,9 +1172,33 @@ private fun ExploreDetailBottomSheet(
                     .background(tokens.dialogBackground)
                     .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(horizontal = spacing.space4, vertical = spacing.space3),
-                horizontalArrangement = Arrangement.spacedBy(spacing.space3),
+                horizontalArrangement = Arrangement.spacedBy(spacing.space2),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                GlassSecondaryButton(
+                    onClick = onToggleReminder,
+                    accentBorderColor = if (isReminded) accentColor else null,
+                    cornerRadius = radii.md,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("explore_sheet_remind_toggle")
+                ) {
+                    Icon(
+                        imageVector = if (isReminded) Icons.Rounded.NotificationsActive else Icons.Outlined.NotificationsNone,
+                        contentDescription = if (isReminded) "Turn off release reminder" else "Remind me",
+                        tint = if (isReminded) accentColor else tokens.textPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Remind me",
+                        fontWeight = if (isReminded) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (isReminded) accentColor else tokens.textPrimary,
+                        maxLines = 1
+                    )
+                }
+
                 if (item.inLibrary) {
                     GlassSecondaryButton(
                         onClick = {},
@@ -1085,7 +1206,7 @@ private fun ExploreDetailBottomSheet(
                         accentBorderColor = NeonGreen,
                         cornerRadius = radii.md,
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("explore_sheet_in_library")
                     ) {
@@ -1095,7 +1216,7 @@ private fun ExploreDetailBottomSheet(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(spacing.space2))
-                        Text("In your library", fontWeight = FontWeight.Bold)
+                        Text("In your library", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 } else {
                     NeonPrimaryButton(
@@ -1104,7 +1225,7 @@ private fun ExploreDetailBottomSheet(
                         accentColor = accentColor,
                         cornerRadius = radii.md,
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("explore_sheet_add_watchlist")
                     ) {
@@ -1123,7 +1244,7 @@ private fun ExploreDetailBottomSheet(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(spacing.space2))
-                            Text("Add to Watchlist", fontWeight = FontWeight.Bold)
+                            Text("Add to Watchlist", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }

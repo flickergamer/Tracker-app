@@ -103,12 +103,17 @@ data class TmdbMovieDetails(
     @Json(name = "watch/providers") val watchProviders: TmdbWatchProviders? = null
 )
 
+data class TmdbNextEpisodeToAir(
+    @Json(name = "air_date") val airDate: String? = null
+)
+
 data class TmdbTvDetails(
     val id: Int = 0,
     val name: String = "",
     @Json(name = "poster_path") val posterPath: String? = null,
     @Json(name = "backdrop_path") val backdropPath: String? = null,
     @Json(name = "first_air_date") val firstAirDate: String? = null,
+    @Json(name = "next_episode_to_air") val nextEpisodeToAir: TmdbNextEpisodeToAir? = null,
     @Json(name = "episode_run_time") val episodeRunTime: List<Int> = emptyList(),
     @Json(name = "number_of_seasons") val numberOfSeasons: Int? = null,
     @Json(name = "number_of_episodes") val numberOfEpisodes: Int? = null,
