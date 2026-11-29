@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Movie
@@ -156,6 +157,7 @@ import com.example.ui.components.zenixFocusRing
 import com.example.ui.screens.APP_VERSION
 import com.example.ui.screens.AppearanceScreen
 import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.GlobalSearchScreen
 import com.example.ui.screens.LibraryMode
 import com.example.ui.screens.MediaDetailScreen
@@ -179,6 +181,7 @@ import com.example.ui.theme.NeonPink
 import com.example.ui.theme.ThemePreferences
 import com.example.ui.theme.ZenixAccentColor
 import com.example.ui.viewmodel.AfterglowViewModel
+import com.example.ui.viewmodel.ExploreViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -191,6 +194,7 @@ enum class AfterglowSection(val label: String, val icon: ImageVector) {
     MOVIES("Movies", Icons.Rounded.Movie),
     WEB_SERIES("Series", Icons.Rounded.Tv),
     ANIME("Anime", Icons.Rounded.AutoAwesome),
+    EXPLORE("Explore", Icons.Rounded.Explore),
     WATCHLIST("Watchlist", Icons.Rounded.Bookmark),
     RANKINGS("Favourites & Rankings", Icons.Rounded.EmojiEvents),
     STATISTICS("Statistics", Icons.Rounded.BarChart),
@@ -292,6 +296,7 @@ private fun AuthenticatedAfterglowShell(
             }
         }
     )
+    val exploreViewModel: ExploreViewModel = viewModel(key = "explore_$currentUserId")
 
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()
     val mediaItemsState by viewModel.mediaItemsState.collectAsStateWithLifecycle()
@@ -489,7 +494,8 @@ private fun AuthenticatedAfterglowShell(
                     AfterglowSection.DASHBOARD,
                     AfterglowSection.MOVIES,
                     AfterglowSection.WEB_SERIES,
-                    AfterglowSection.ANIME
+                    AfterglowSection.ANIME,
+                    AfterglowSection.EXPLORE
                 )
             }
             val bottomTabs = remember {
@@ -679,6 +685,26 @@ private fun AuthenticatedAfterglowShell(
                                                 onBulkUpdateStatus = viewModel::bulkUpdateStatus,
                                                 onBulkAddToWatchlist = viewModel::bulkAddToWatchlist,
                                                 onBulkDelete = viewModel::bulkDeleteMediaItems,
+                                                topPadding = effectiveTopPadding,
+                                                headerContentHeightPx = headerContentHeightPx,
+                                                headerCollapseProgress = collapseProgress,
+                                                isPageScrolled = hideOnScroll.isScrolled,
+                                                bottomPadding = mobileBottomClearance,
+                                                onScrollMetricsChanged = hideOnScroll::reportScrollMetrics,
+                                                onContentHeightChanged = hideOnScroll::resetForContentChange,
+                                                onModalOpenChanged = { screenModalOpen = it }
+                                            )
+
+                                            section == AfterglowSection.EXPLORE -> ExploreScreen(
+                                                allItems = allItems,
+                                                viewModel = exploreViewModel,
+                                                onSaveWatchlistItem = viewModel::addWatchlistItemFromExplore,
+                                                onNotify = { msg ->
+                                                    if (!msg.startsWith("Added ")) {
+                                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                                    }
+                                                },
+                                                onOpenSettings = { navigateToSection(AfterglowSection.SETTINGS) },
                                                 topPadding = effectiveTopPadding,
                                                 headerContentHeightPx = headerContentHeightPx,
                                                 headerCollapseProgress = collapseProgress,

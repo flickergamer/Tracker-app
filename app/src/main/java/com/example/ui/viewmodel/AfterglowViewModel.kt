@@ -399,6 +399,18 @@ class AfterglowViewModel(
         }
     }
 
+    fun addWatchlistItemFromExplore(item: MediaItem) {
+        viewModelScope.launch {
+            repository.createMediaItem(currentUserId, item)
+                .onSuccess {
+                    emitMessage("Added \"${item.title}\" to Watchlist")
+                }
+                .onFailure { err ->
+                    emitMessage(err.localizedMessage ?: "Failed to add \"${item.title}\" to Watchlist")
+                }
+        }
+    }
+
     fun deleteMediaItem(item: MediaItem) {
         viewModelScope.launch {
             val snapshot = item.copy()

@@ -124,6 +124,30 @@ data class TmdbTvDetails(
     @Json(name = "watch/providers") val watchProviders: TmdbWatchProviders? = null
 )
 
+data class TmdbDiscoverItem(
+    val id: Int = 0,
+    val title: String? = null,
+    val name: String? = null,
+    @Json(name = "poster_path") val posterPath: String? = null,
+    @Json(name = "backdrop_path") val backdropPath: String? = null,
+    val overview: String? = null,
+    @Json(name = "release_date") val releaseDate: String? = null,
+    @Json(name = "first_air_date") val firstAirDate: String? = null,
+    @Json(name = "genre_ids") val genreIds: List<Int> = emptyList(),
+    @Json(name = "vote_average") val voteAverage: Double? = null,
+    @Json(name = "original_language") val originalLanguage: String? = null,
+    val popularity: Double? = null
+)
+
+data class TmdbDiscoverResponse(
+    val page: Int = 1,
+    val results: List<TmdbDiscoverItem> = emptyList()
+)
+
+data class TmdbGenreListResponse(
+    val genres: List<TmdbGenre> = emptyList()
+)
+
 interface TmdbApi {
     @GET("search/multi")
     suspend fun searchMulti(
@@ -144,6 +168,56 @@ interface TmdbApi {
         @Query("api_key") apiKey: String,
         @Query("append_to_response") append: String = "credits,videos,watch/providers"
     ): TmdbTvDetails
+
+    @GET("discover/movie")
+    suspend fun discoverMovies(
+        @Query("api_key") apiKey: String,
+        @Query("sort_by") sortBy: String = "popularity.desc",
+        @Query("with_genres") withGenres: String? = null,
+        @Query("without_genres") withoutGenres: String? = null,
+        @Query("primary_release_date.gte") primaryReleaseDateGte: String? = null,
+        @Query("primary_release_date.lte") primaryReleaseDateLte: String? = null,
+        @Query("vote_count.gte") voteCountGte: Int? = null,
+        @Query("page") page: Int = 1
+    ): TmdbDiscoverResponse
+
+    @GET("discover/tv")
+    suspend fun discoverTv(
+        @Query("api_key") apiKey: String,
+        @Query("sort_by") sortBy: String = "popularity.desc",
+        @Query("with_genres") withGenres: String? = null,
+        @Query("without_genres") withoutGenres: String? = null,
+        @Query("with_original_language") withOriginalLanguage: String? = null,
+        @Query("first_air_date.gte") firstAirDateGte: String? = null,
+        @Query("first_air_date.lte") firstAirDateLte: String? = null,
+        @Query("vote_count.gte") voteCountGte: Int? = null,
+        @Query("page") page: Int = 1
+    ): TmdbDiscoverResponse
+
+    @GET("trending/{media_type}/week")
+    suspend fun getTrendingWeekly(
+        @Path("media_type") mediaType: String,
+        @Query("api_key") apiKey: String,
+        @Query("page") page: Int = 1
+    ): TmdbDiscoverResponse
+
+    @GET("{media_type}/{id}/recommendations")
+    suspend fun getRecommendations(
+        @Path("media_type") mediaType: String,
+        @Path("id") id: Int,
+        @Query("api_key") apiKey: String,
+        @Query("page") page: Int = 1
+    ): TmdbDiscoverResponse
+
+    @GET("genre/movie/list")
+    suspend fun getMovieGenres(
+        @Query("api_key") apiKey: String
+    ): TmdbGenreListResponse
+
+    @GET("genre/tv/list")
+    suspend fun getTvGenres(
+        @Query("api_key") apiKey: String
+    ): TmdbGenreListResponse
 }
 
 data class TmdbPrefillResult(
@@ -178,6 +252,8 @@ class TmdbRepository {
         .addConverterFactory(MoshiConverterFactory.create(moshi))
         .build()
         .create(TmdbApi::class.java)
+
+    fun tmdbApi(): TmdbApi = api
 
     suspend fun search(apiKey: String, query: String): Result<List<TmdbMultiResult>> = try {
         val resp = api.searchMulti(apiKey, query)
