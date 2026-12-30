@@ -123,4 +123,37 @@ object ReleaseReminderLogic {
             remainingReminders = remaining
         )
     }
+
+    fun sortBySoonest(reminders: List<ReleaseReminder>): List<ReleaseReminder> =
+        reminders.sortedWith(
+            compareBy<ReleaseReminder> { reminder ->
+                val parsed = ExploreDate.parseIso(reminder.releaseDate)
+                if (parsed == null) Int.MAX_VALUE else parsed.year * 10000 + parsed.month * 100 + parsed.day
+            }.thenBy { it.title.lowercase() }
+        )
+
+    fun formatCountdown(releaseDate: String, today: ExploreDate): String {
+        val parsed = ExploreDate.parseIso(releaseDate) ?: return "TBA"
+        val diffDays = ExploreDate.daysBetween(today, parsed)
+        return when {
+            diffDays < 0 -> "Released"
+            diffDays == 0 -> "Today"
+            diffDays == 1 -> "Tomorrow"
+            diffDays < 30 -> "In ${diffDays}d"
+            else -> releaseDate
+        }
+    }
 }
+
+data class ReleaseReminderDeepLink(
+    val tmdbId: Int,
+    val mediaType: String,
+    val title: String
+) {
+    val targetTab: ExploreTab
+        get() = if (mediaType == "movie") ExploreTab.MOVIES else ExploreTab.SERIES
+
+    val key: Pair<Int, String>
+        get() = tmdbId to mediaType
+}
+

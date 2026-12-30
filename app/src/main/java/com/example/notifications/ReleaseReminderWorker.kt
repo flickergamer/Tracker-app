@@ -166,7 +166,11 @@ class ReleaseReminderWorker(
 
     private fun postNotification(context: Context, action: ReleaseNotificationAction) {
         val launchIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_OPEN_REMINDER, true)
+            putExtra(EXTRA_TMDB_ID, action.tmdbId)
+            putExtra(EXTRA_MEDIA_TYPE, action.mediaType)
+            putExtra(EXTRA_TITLE, action.title)
         }
         val notificationId = ("${action.mediaType}_${action.tmdbId}").hashCode()
         val pendingIntent = PendingIntent.getActivity(
@@ -192,5 +196,22 @@ class ReleaseReminderWorker(
     companion object {
         const val CHANNEL_ID = "release_reminders"
         const val CHANNEL_NAME = "Release reminders"
+        const val EXTRA_OPEN_REMINDER = "zenix_open_release_reminder"
+        const val EXTRA_TMDB_ID = "zenix_reminder_tmdb_id"
+        const val EXTRA_MEDIA_TYPE = "zenix_reminder_media_type"
+        const val EXTRA_TITLE = "zenix_reminder_title"
+
+        fun parseDeepLink(intent: Intent?): com.example.data.model.ReleaseReminderDeepLink? {
+            if (intent == null || !intent.getBooleanExtra(EXTRA_OPEN_REMINDER, false)) return null
+            val tmdbId = intent.getIntExtra(EXTRA_TMDB_ID, 0)
+            val mediaType = intent.getStringExtra(EXTRA_MEDIA_TYPE).orEmpty().trim()
+            val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().trim()
+            if (tmdbId <= 0 || (mediaType != "movie" && mediaType != "tv")) return null
+            return com.example.data.model.ReleaseReminderDeepLink(
+                tmdbId = tmdbId,
+                mediaType = mediaType,
+                title = title.ifBlank { "Upcoming Release" }
+            )
+        }
     }
 }

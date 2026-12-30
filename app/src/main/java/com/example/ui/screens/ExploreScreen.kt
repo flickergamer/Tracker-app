@@ -106,6 +106,7 @@ import com.example.ui.components.ObserveScrollState
 import com.example.ui.components.PosterArtwork
 import com.example.ui.components.ProvideFirstVisitAnimation
 import com.example.ui.components.RatingPill
+import com.example.ui.components.RemindersManagerBottomSheet
 import com.example.ui.components.ZenixEmptyState
 import com.example.ui.components.ZenixShimmerBox
 import com.example.ui.components.ZenixStickyHeaderScaffold
@@ -147,6 +148,7 @@ fun ExploreScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     var pendingReminderCandidate by remember { mutableStateOf<ExploreItem?>(null) }
+    var showRemindersSheet by remember { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -183,7 +185,7 @@ fun ExploreScreen(
         viewModel.syncLibraryAndLoadIfNeeded(allItems)
     }
 
-    val isSheetOpen = uiState.selectedCandidate != null
+    val isSheetOpen = uiState.selectedCandidate != null || showRemindersSheet
     LaunchedEffect(isSheetOpen) {
         onModalOpenChanged(isSheetOpen)
     }
@@ -224,7 +226,7 @@ fun ExploreScreen(
             isScrolled = isPageScrolled,
             modifier = modifier,
             scrollableTitleHeader = {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(
@@ -233,18 +235,33 @@ fun ExploreScreen(
                             top = spacing.space1,
                             bottom = spacing.space2
                         ),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = "Explore",
-                        style = MaterialTheme.typography.displayMedium,
-                        color = tokens.textPrimary,
-                        modifier = Modifier.zenixHeading()
-                    )
-                    Text(
-                        text = "Upcoming releases & personalised picks from TMDB",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tokens.textSecondary
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Explore",
+                            style = MaterialTheme.typography.displayMedium,
+                            color = tokens.textPrimary,
+                            modifier = Modifier.zenixHeading()
+                        )
+                        Text(
+                            text = "Upcoming releases & personalised picks from TMDB",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textSecondary
+                        )
+                    }
+                    val reminderCount = uiState.activeReminders.size
+                    NeonGlassChip(
+                        label = if (reminderCount > 0) "$reminderCount" else "Alerts",
+                        selected = reminderCount > 0,
+                        onClick = { showRemindersSheet = true },
+                        accentColor = NeonAmber,
+                        leadingIcon = if (reminderCount > 0) Icons.Rounded.NotificationsActive else Icons.Outlined.NotificationsNone,
+                        modifier = Modifier.testTag("explore_open_reminders_button")
                     )
                 }
             },
@@ -446,6 +463,31 @@ fun ExploreScreen(
                     candidate = selectedCandidate,
                     onSaveMediaItem = onSaveWatchlistItem,
                     onCompleteMessage = onNotify
+                )
+            }
+        )
+    }
+
+    if (showRemindersSheet) {
+        RemindersManagerBottomSheet(
+            reminders = uiState.activeReminders,
+            onRemoveReminder = { reminder ->
+                viewModel.removeReminderByKey(
+                    tmdbId = reminder.tmdbId,
+                    mediaType = reminder.mediaType,
+                    title = reminder.title,
+                    onResultMessage = onNotify
+                )
+            },
+            onDismiss = { showRemindersSheet = false },
+            onSelectReminder = { reminder ->
+                showRemindersSheet = false
+                viewModel.openReminderDeepLink(
+                    com.example.data.model.ReleaseReminderDeepLink(
+                        tmdbId = reminder.tmdbId,
+                        mediaType = reminder.mediaType,
+                        title = reminder.title
+                    )
                 )
             }
         )

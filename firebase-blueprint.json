@@ -43,7 +43,7 @@
         "mediaCategory": {
           "type": "string",
           "enum": ["MOVIE", "WEB_SERIES", "ANIME", "K_DRAMA"],
-          "description": "Media category"
+          "description": "Media category (K_DRAMA is legacy and auto-migrated to WEB_SERIES)"
         },
         "posterUrl": { "type": "string", "description": "Optional poster URL" },
         "backdropUrl": { "type": "string", "description": "Optional widescreen backdrop banner URL" },

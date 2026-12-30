@@ -93,7 +93,7 @@ object ZenixUpdateConfig {
     )
 
     val bugFixes: List<String> = listOf(
-        "Split Anime and K-Drama counts across Home and Statistics with exact category labels.",
+        "Unified K-Drama entries under Web Series with Korean origin filtering and exact category counts.",
         "Converted /10 ratings accurately to /5 partial stars and upgraded activity charts to vertical bar charts.",
         "Normalized genres and streaming platforms, added native date pickers, and hid blank release years."
     )

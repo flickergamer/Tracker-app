@@ -11,6 +11,8 @@ import com.example.data.model.ExploreSectionType
 import com.example.data.model.ExploreTab
 import com.example.data.model.MediaItem
 import com.example.data.model.ReleaseReminder
+import com.example.data.model.ReleaseReminderDeepLink
+import com.example.data.model.ReleaseReminderLogic
 import com.example.data.tmdb.ExploreForYouData
 import com.example.data.tmdb.ExploreRepository
 import com.example.notifications.ReleaseReminderPreferences
@@ -40,7 +42,8 @@ data class ExploreUiState(
     val trendingState: ExploreSectionState<List<ExploreItem>> = ExploreSectionState.Loading,
     val selectedCandidate: ExploreItem? = null,
     val isAddingToWatchlist: Boolean = false,
-    val activeReminderKeys: Set<Pair<Int, String>> = emptySet()
+    val activeReminderKeys: Set<Pair<Int, String>> = emptySet(),
+    val activeReminders: List<ReleaseReminder> = emptyList()
 )
 
 class ExploreViewModel(
@@ -60,8 +63,12 @@ class ExploreViewModel(
         viewModelScope.launch {
             ReleaseReminderPreferences.observeReminders(application.applicationContext)
                 .collect { reminders ->
+                    val sorted = ReleaseReminderLogic.sortBySoonest(reminders)
                     _uiState.update { state ->
-                        state.copy(activeReminderKeys = reminders.map { it.key }.toSet())
+                        state.copy(
+                            activeReminderKeys = sorted.map { it.key }.toSet(),
+                            activeReminders = sorted
+                        )
                     }
                 }
         }
@@ -248,13 +255,91 @@ class ExploreViewModel(
         candidate: ExploreItem,
         onResultMessage: (String) -> Unit
     ) {
+        removeReminderByKey(
+            tmdbId = candidate.tmdbId,
+            mediaType = candidate.mediaType,
+            title = candidate.title,
+            onResultMessage = onResultMessage
+        )
+    }
+
+    fun removeReminderByKey(
+        tmdbId: Int,
+        mediaType: String,
+        title: String,
+        onResultMessage: (String) -> Unit
+    ) {
         viewModelScope.launch {
             ReleaseReminderPreferences.removeReminder(
                 context = getApplication<Application>().applicationContext,
-                tmdbId = candidate.tmdbId,
-                mediaType = candidate.mediaType
+                tmdbId = tmdbId,
+                mediaType = mediaType
             )
-            onResultMessage("Reminder removed for \"${candidate.title}\"")
+            onResultMessage("Reminder removed for \"$title\"")
+        }
+    }
+
+    fun openReminderDeepLink(deepLink: ReleaseReminderDeepLink) {
+        val state = _uiState.value
+        val existingMatch = findLoadedCandidate(state, deepLink.tmdbId, deepLink.mediaType)
+        if (existingMatch != null) {
+            _uiState.update {
+                it.copy(
+                    selectedTab = existingMatch.tab,
+                    selectedCandidate = existingMatch
+                )
+            }
+            return
+        }
+        val targetTab = deepLink.targetTab
+        if (state.selectedTab != targetTab) {
+            _uiState.update { it.copy(selectedTab = targetTab) }
+            loadSections(forceRefresh = false, showRefreshing = false)
+        }
+        val fallbackDate = state.activeReminders
+            .firstOrNull { it.key == deepLink.key }
+            ?.releaseDate
+            .orEmpty()
+        val fallbackYear = fallbackDate.take(4).toIntOrNull() ?: 0
+        _uiState.update {
+            it.copy(
+                selectedCandidate = ExploreItem(
+                    tmdbId = deepLink.tmdbId,
+                    mediaType = deepLink.mediaType,
+                    tab = targetTab,
+                    title = deepLink.title,
+                    posterPath = "",
+                    backdropPath = "",
+                    overview = "Releasing ${fallbackDate.ifBlank { "soon" }}. Refresh Upcoming to load full TMDB details.",
+                    releaseDate = fallbackDate,
+                    releaseYear = fallbackYear,
+                    genreIds = emptyList(),
+                    genreNames = emptyList(),
+                    voteAverage = 0.0,
+                    originalLanguage = "",
+                    popularity = 0.0,
+                    inLibrary = ExploreLogic.isInLibrary(
+                        deepLink.title,
+                        fallbackYear,
+                        latestLibraryItems
+                    )
+                )
+            )
+        }
+    }
+
+    private fun findLoadedCandidate(
+        state: ExploreUiState,
+        tmdbId: Int,
+        mediaType: String
+    ): ExploreItem? {
+        val upcoming = (state.upcomingState as? ExploreSectionState.Success)?.data.orEmpty()
+        val trending = (state.trendingState as? ExploreSectionState.Success)?.data.orEmpty()
+        val forYou = (state.forYouState as? ExploreSectionState.Success)?.data
+        val forYouItems = forYou?.items.orEmpty() +
+            forYou?.becauseYouLoved?.flatMap { it.items }.orEmpty()
+        return (upcoming + trending + forYouItems).firstOrNull {
+            it.tmdbId == tmdbId && it.mediaType == mediaType
         }
     }
 

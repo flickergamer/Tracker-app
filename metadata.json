@@ -1,6 +1,6 @@
 {
   "name": "Zenix",
-  "description": "Personal movie, web series, anime, and K-drama tracking platform with watchlists, ratings, reviews, rankings, and analytics.",
+  "description": "Personal movie, web series (including K-dramas), and anime tracking platform with watchlists, ratings, reviews, rankings, release reminders, and analytics.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

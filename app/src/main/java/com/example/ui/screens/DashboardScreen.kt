@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -45,6 +46,8 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.DashboardStats
 import com.example.data.model.MediaCategory
 import com.example.data.model.MediaItem
+import com.example.data.model.ReleaseReminder
+import com.example.data.model.ReleaseReminderLogic
 import com.example.data.model.UserProfile
 import com.example.data.model.WatchStatus
 import com.example.data.model.formatWatchTime
@@ -64,6 +67,7 @@ import com.example.ui.components.RatingPill
 import com.example.ui.components.StaggeredFadeItem
 import com.example.ui.components.themedCategoryColor
 import com.example.ui.components.themedPaletteColor
+import com.example.ui.components.todayExploreDate
 import com.example.ui.components.zenixFocusRing
 import com.example.ui.components.zenixHeading
 import com.example.ui.theme.LocalZenixRadii
@@ -89,6 +93,9 @@ fun DashboardScreen(
     onOpenSmartHub: (Int) -> Unit,
     onOpenStatistics: () -> Unit,
     onOpenRankings: () -> Unit = {},
+    upcomingReminders: List<ReleaseReminder> = emptyList(),
+    onOpenReminder: (ReleaseReminder) -> Unit = {},
+    onOpenExplore: () -> Unit = {},
     topPadding: Dp = 0.dp,
     bottomPadding: Dp = FloatingBottomBarClearance,
     onScrollMetricsChanged: (Boolean, Boolean, Boolean) -> Unit = { _, _, _ -> },
@@ -436,6 +443,97 @@ fun DashboardScreen(
                         .weight(1f)
                         .testTag("dashboard_analytics_chip")
                 )
+            }
+        }
+
+        // 7. "Coming Up" strip for active release reminders
+        if (upcomingReminders.isNotEmpty()) {
+            item {
+                val sortedReminders = remember(upcomingReminders) {
+                    ReleaseReminderLogic.sortBySoonest(upcomingReminders).take(6)
+                }
+                val today = remember { todayExploreDate() }
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.space3)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.space2)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NotificationsActive,
+                                contentDescription = null,
+                                tint = NeonAmber,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Coming up",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = tokens.textPrimary,
+                                modifier = Modifier.zenixHeading()
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(RoundedCornerShape(radii.sm))
+                                .zenixFocusRing(NeonAmber, radii.sm)
+                                .clickable(role = Role.Button, onClick = onOpenExplore)
+                                .padding(horizontal = spacing.space3, vertical = spacing.space2),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Explore",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = NeonAmber
+                            )
+                        }
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(spacing.space2)) {
+                        itemsIndexed(sortedReminders, key = { _, it -> "rem_${it.mediaType}_${it.tmdbId}" }) { idx, rem ->
+                            val countdown = ReleaseReminderLogic.formatCountdown(rem.releaseDate, today)
+                            val accent = if (rem.mediaType == "movie") NeonCyan else NeonPink
+                            StaggeredFadeItem(index = idx) {
+                                NeonGlassCard(
+                                    modifier = Modifier.width(176.dp),
+                                    accentColor = accent,
+                                    cornerRadius = radii.md,
+                                    glowAlpha = 0.16f,
+                                    onClick = { onOpenReminder(rem) },
+                                    contentPadding = PaddingValues(spacing.space3)
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(spacing.space1)) {
+                                        Text(
+                                            text = countdown.uppercase(Locale.US),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 1.sp,
+                                            color = if (countdown == "Today" || countdown == "Tomorrow") NeonAmber else accent,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = rem.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = tokens.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = if (rem.mediaType == "movie") "Movie" else "Series",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = tokens.textSecondary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 

@@ -56,9 +56,23 @@ enum class AccentColorPreset(val label: String) {
     CELESTIAL_INDIGO("Celestial Indigo"),
     NEON_AMETHYST("Neon Amethyst");
 
+    fun toZenixAccentKey(): String = when (this) {
+        AFTERGLOW_PURPLE -> "purple"
+        MIDNIGHT_ROSE -> "pink"
+        CELESTIAL_INDIGO -> "cyan"
+        NEON_AMETHYST -> "green"
+    }
+
     companion object {
         fun fromRaw(raw: String?): AccentColorPreset =
             entries.firstOrNull { it.name == raw } ?: AFTERGLOW_PURPLE
+
+        fun fromZenixAccentKey(raw: String?): AccentColorPreset = when (raw?.lowercase()) {
+            "pink" -> MIDNIGHT_ROSE
+            "cyan" -> CELESTIAL_INDIGO
+            "green", "amber" -> NEON_AMETHYST
+            else -> AFTERGLOW_PURPLE
+        }
     }
 }
 
@@ -420,6 +434,14 @@ data class MediaItem(
             currentEpisode = activeSeason?.episodesWatched ?: sumWatched
         )
     }
+
+    val isMissingTmdbMetadata: Boolean
+        get() = posterUrl.isBlank() ||
+            backdropUrl.isBlank() ||
+            synopsis.isBlank() ||
+            mainCast.isBlank() ||
+            trailerLink.isBlank() ||
+            runtimeMinutes <= 0L
 
     fun mergeMissingTmdbExtras(prefill: TmdbPrefillResult): MediaItem {
         val nextPoster = posterUrl.ifBlank { TmdbImageUrl.normalizeForStorage(prefill.posterUrl) }

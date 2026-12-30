@@ -64,6 +64,13 @@ data class CloudSyncUiState(
     val pendingFirstSyncConfirmation: FirstSyncPreview? = null
 )
 
+data class BatchEnrichUiState(
+    val isRunning: Boolean = false,
+    val completed: Int = 0,
+    val total: Int = 0,
+    val enrichedCount: Int = 0
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class AfterglowViewModel(
     private val repository: AfterglowRepository,
@@ -93,6 +100,9 @@ class AfterglowViewModel(
 
     private val _enrichingItemIds = MutableStateFlow<Set<String>>(emptySet())
     val enrichingItemIds: StateFlow<Set<String>> = _enrichingItemIds.asStateFlow()
+
+    private val _batchEnrichState = MutableStateFlow(BatchEnrichUiState())
+    val batchEnrichState: StateFlow<BatchEnrichUiState> = _batchEnrichState.asStateFlow()
 
     init {
         cloudBackupStore?.let { store ->
@@ -693,6 +703,76 @@ class AfterglowViewModel(
                 Log.w(TAG, "Background detail enrichment skipped for ${item.title}", e)
             } finally {
                 _enrichingItemIds.update { it - item.id }
+            }
+        }
+    }
+
+    fun batchEnrichMissingMetadata(context: Context, isOnline: Boolean) {
+        if (_batchEnrichState.value.isRunning) return
+        if (!isOnline) {
+            emitMessage("Connect to the internet to enrich missing metadata.")
+            return
+        }
+        val items = (mediaItemsState.value as? UiState.Success)?.data.orEmpty()
+        val candidates = items.filter { it.id.isNotBlank() && it.isMissingTmdbMetadata }
+        if (candidates.isEmpty()) {
+            emitMessage("All titles already have complete metadata.")
+            return
+        }
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            val apiKey = TmdbPreferences.resolveEffectiveKey(appContext)
+            if (apiKey.isBlank()) {
+                emitMessage("Add a TMDB v3 API key first to enrich missing metadata.")
+                return@launch
+            }
+            _batchEnrichState.value = BatchEnrichUiState(
+                isRunning = true,
+                completed = 0,
+                total = candidates.size,
+                enrichedCount = 0
+            )
+            var enrichedCount = 0
+            try {
+                candidates.forEachIndexed { idx, item ->
+                    val prefill = runCatching {
+                        tmdbRepository.fetchExtrasForTitle(
+                            apiKey = apiKey,
+                            title = item.title,
+                            category = item.categoryEnum,
+                            releaseYear = item.releaseYear
+                        ).getOrNull()
+                    }.getOrNull()
+                    if (prefill != null) {
+                        val enriched = item.mergeMissingTmdbExtras(prefill)
+                        if (enriched != item) {
+                            _localCachedItems.update { list ->
+                                list?.map { if (it.id == enriched.id) enriched else it }
+                            }
+                            repository.updateMediaItem(currentUserId, enriched)
+                                .onSuccess { enrichedCount += 1 }
+                        }
+                    }
+                    _batchEnrichState.value = BatchEnrichUiState(
+                        isRunning = true,
+                        completed = idx + 1,
+                        total = candidates.size,
+                        enrichedCount = enrichedCount
+                    )
+                    kotlinx.coroutines.delay(150L)
+                }
+                emitMessage("Updated metadata for $enrichedCount of ${candidates.size} ${pluralizeTitles(candidates.size)}")
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                emitMessage(e.localizedMessage ?: "Batch enrichment stopped early")
+            } finally {
+                _batchEnrichState.value = BatchEnrichUiState(
+                    isRunning = false,
+                    completed = 0,
+                    total = 0,
+                    enrichedCount = enrichedCount
+                )
             }
         }
     }

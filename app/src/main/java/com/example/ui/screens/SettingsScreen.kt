@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Restore
@@ -83,8 +85,11 @@ import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.data.export.ImportedBackup
 import com.example.data.export.LibrarySerializer
+import com.example.data.model.MAX_RELEASE_REMINDERS
 import com.example.data.model.MediaItem
 import com.example.data.model.QuoteItem
+import com.example.data.model.ReleaseReminder
+import com.example.data.model.ReleaseReminderLogic
 import com.example.data.model.UserProfile
 import com.example.data.model.pluralizeQuotes
 import com.example.data.model.pluralizeTitles
@@ -96,7 +101,9 @@ import com.example.ui.components.NeonGlassDialog
 import com.example.ui.components.NeonGlassTextField
 import com.example.ui.components.NeonPrimaryButton
 import com.example.ui.components.ObserveScrollState
+import com.example.ui.components.ReminderRowCard
 import com.example.ui.components.ZenixToggleSwitch
+import com.example.ui.components.todayExploreDate
 import com.example.ui.components.zenixFocusRing
 import com.example.ui.components.zenixHeading
 import com.example.ui.theme.AppThemeMode
@@ -104,11 +111,13 @@ import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.LocalZenixRadii
 import com.example.ui.theme.LocalZenixSpacing
 import com.example.ui.theme.LocalZenixTokens
+import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonGreen
 import com.example.ui.theme.NeonPink
 import com.example.ui.theme.NeonPurple
 import com.example.ui.theme.ZenixAccentColor
+import com.example.ui.viewmodel.BatchEnrichUiState
 import com.example.ui.viewmodel.CloudSyncUiState
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -130,6 +139,11 @@ fun SettingsScreen(
     onClearAllData: () -> Unit,
     onNotify: (String) -> Unit,
     cloudSyncState: CloudSyncUiState = CloudSyncUiState(),
+    batchEnrichState: BatchEnrichUiState = BatchEnrichUiState(),
+    onBatchEnrichMissingMetadata: () -> Unit = {},
+    activeReminders: List<ReleaseReminder> = emptyList(),
+    onRemoveReminder: (ReleaseReminder) -> Unit = {},
+    onOpenExplore: () -> Unit = {},
     isOnline: Boolean = true,
     showUpdateBadge: Boolean = false,
     onSyncNow: () -> Unit = {},
@@ -164,8 +178,13 @@ fun SettingsScreen(
 
     var appearanceExpanded by rememberSaveable { mutableStateOf(true) }
     var profileExpanded by rememberSaveable { mutableStateOf(false) }
+    var remindersExpanded by rememberSaveable { mutableStateOf(false) }
     var dataExpanded by rememberSaveable { mutableStateOf(false) }
     var aboutExpanded by rememberSaveable { mutableStateOf(false) }
+
+    val missingMetadataCount = remember(mediaItems) {
+        mediaItems.count { it.isMissingTmdbMetadata }
+    }
 
     val dateStamp = remember { SimpleDateFormat("yyyyMMdd", Locale.US).format(Date()) }
     val syncTimeFmt = remember { SimpleDateFormat("MMM d, yyyy · HH:mm", Locale.getDefault()) }
@@ -481,6 +500,53 @@ fun SettingsScreen(
             }
         }
 
+        // 3b. Release Reminders
+        item {
+            val sortedReminders = remember(activeReminders) {
+                ReleaseReminderLogic.sortBySoonest(activeReminders)
+            }
+            val today = remember { todayExploreDate() }
+            SettingsCard(
+                title = "Release Reminders",
+                icon = Icons.Rounded.NotificationsActive,
+                accentColor = NeonAmber,
+                expanded = remindersExpanded,
+                onToggle = { remindersExpanded = !remindersExpanded },
+                badgeText = if (sortedReminders.isNotEmpty()) "${sortedReminders.size}" else null,
+                testTag = "settings_section_reminders"
+            ) {
+                Text(
+                    text = "${sortedReminders.size} / $MAX_RELEASE_REMINDERS active release alerts stored on this device.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textSecondary
+                )
+                if (sortedReminders.isEmpty()) {
+                    Text(
+                        text = "Tap the bell icon on Upcoming titles in Explore to get notified a day before and on release day.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textSecondary
+                    )
+                } else {
+                    sortedReminders.forEach { rem ->
+                        ReminderRowCard(
+                            reminder = rem,
+                            countdownLabel = ReleaseReminderLogic.formatCountdown(rem.releaseDate, today),
+                            accentColor = if (rem.mediaType == "movie") NeonCyan else NeonPink,
+                            onRemove = { onRemoveReminder(rem) }
+                        )
+                    }
+                }
+                GlassSecondaryButton(
+                    onClick = onOpenExplore,
+                    accentBorderColor = NeonAmber,
+                    cornerRadius = radii.md,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Browse Upcoming in Explore")
+                }
+            }
+        }
+
         // 4. Data & Backup
         item {
             SettingsCard(
@@ -519,6 +585,66 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Save TMDB Key")
+                }
+
+                // TMDB Library Metadata Health Sub-card
+                NeonGlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    accentColor = NeonPurple,
+                    cornerRadius = radii.md,
+                    glowAlpha = 0.14f,
+                    contentPadding = PaddingValues(spacing.space3)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.space2)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.space2)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoFixHigh,
+                                contentDescription = null,
+                                tint = NeonPurple,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Library Metadata",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = tokens.textPrimary
+                            )
+                        }
+                        val statusText = when {
+                            batchEnrichState.isRunning -> "Enriching ${batchEnrichState.completed} / ${batchEnrichState.total} titles (${batchEnrichState.enrichedCount} updated)..."
+                            missingMetadataCount == 0 -> "Every title has posters, synopsis, cast, and runtime filled."
+                            else -> "$missingMetadataCount ${pluralizeTitles(missingMetadataCount)} missing poster, backdrop, synopsis, cast, trailer, or runtime."
+                        }
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textSecondary
+                        )
+                        GlassSecondaryButton(
+                            onClick = onBatchEnrichMissingMetadata,
+                            enabled = !batchEnrichState.isRunning && missingMetadataCount > 0,
+                            accentBorderColor = NeonPurple,
+                            cornerRadius = radii.sm,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_batch_enrich_button")
+                        ) {
+                            if (batchEnrichState.isRunning) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = NeonPurple
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Enriching...")
+                            } else {
+                                Text(if (missingMetadataCount == 0) "All Metadata Complete" else "Fill Missing Info")
+                            }
+                        }
+                    }
                 }
 
                 // Cloud Backup Sub-card
